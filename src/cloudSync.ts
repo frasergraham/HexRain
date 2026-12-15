@@ -14,6 +14,7 @@
 //   3. Live updates: keep installed copies in sync via a CKQuery
 //      subscription on the published-challenge record names.
 
+import { loadDailyProgress, mergeDailyProgress } from "./daily";
 import {
   fetchRecord as nativeFetchRecord,
   getAccountStatus,
@@ -152,10 +153,51 @@ async function doSyncProgressUp(): Promise<void> {
   }
 }
 
+// Daily results (hexrain.daily.v1) mirror to a record of their own —
+// same `Progress` type, so no schema change, but a different record
+// name, so nothing about the roster progress record is touched. The
+// push merges the cloud copy in first: two devices that both played
+// offline each keep the other's days instead of the later one winning.
+const DAILY_RECORD_NAME = "dailyProgress";
+let dailySyncTimer: ReturnType<typeof setTimeout> | null = null;
+let dailySyncInFlight = false;
+
+export function syncDailyUp(): void {
+  if (!isCloudKitAvailable()) return;
+  if (dailySyncTimer) clearTimeout(dailySyncTimer);
+  dailySyncTimer = setTimeout(() => {
+    dailySyncTimer = null;
+    void doSyncDailyUp();
+  }, PROGRESS_DEBOUNCE_MS);
+}
+
+async function doSyncDailyUp(): Promise<void> {
+  if (dailySyncInFlight) return;
+  if (!(await isCloudReady())) return;
+  dailySyncInFlight = true;
+  try {
+    await pullDailyDown();
+    await upsertRecord("private", PROGRESS_RECORD_TYPE, DAILY_RECORD_NAME, {
+      payload: JSON.stringify(loadDailyProgress()),
+      modifiedAt: Date.now(),
+    });
+  } finally {
+    dailySyncInFlight = false;
+  }
+}
+
+async function pullDailyDown(): Promise<void> {
+  const cloud = await fetchRecord("private", DAILY_RECORD_NAME);
+  const payload = cloud ? stringField(cloud.fields["payload"]) : null;
+  if (payload) mergeDailyProgress(payload);
+}
+
 // Pull progress + custom challenges down on cold launch. Last-write-
 // wins by `modifiedAt`. Runs once per cold launch from main.ts.
 export async function pullProgressDown(): Promise<void> {
   if (!(await isCloudReady())) return;
+  // Daily results merge rather than overwrite, so order doesn't matter.
+  await pullDailyDown();
   // Progress: only overwrite local when the cloud copy is strictly newer.
   const cloud = await fetchRecord("private", PROGRESS_RECORD_NAME);
   if (cloud) {

@@ -26,6 +26,7 @@ import {
   isDailyId,
   isDay,
   loadDailyProgress,
+  mergeDailyProgress,
   saveDailyRun,
   stripDays,
   todayLocal,
@@ -167,6 +168,29 @@ describe("daily progress", () => {
     saveDailyRun("2026-12-15", 100, 1, true);
     expect(dailyStreak(loadDailyProgress(), "2026-12-15")).toBe(4);
     expect(dailyStreak(loadDailyProgress(), "2026-12-17")).toBe(0);
+  });
+
+  it("merging another device keeps the better of every field", () => {
+    saveDailyRun("2026-12-14", 120, 1, true);          // this device: done, high score
+    saveDailyRun("2026-12-15", 30, 0.4, false);        // this device: a failed try
+    const before14 = dailyRecord(loadDailyProgress(), "2026-12-14");
+    const remote = JSON.stringify({ v: 1, days: {
+      "2026-12-14": { best: 90, bestPct: 100, stars: 3, attempts: 5, completed: true },
+      "2026-12-15": { best: 200, bestPct: 100, stars: 2, attempts: 1, completed: true },
+      "2026-12-16": { best: 10, bestPct: 12, stars: 0, attempts: 1, completed: false },
+      "2020-01-01": { best: 999, bestPct: 100, stars: 3, attempts: 1, completed: true },
+      "garbage": { best: 1 },
+    } });
+    expect(mergeDailyProgress(remote)).toBe(true);
+    const p = loadDailyProgress();
+    expect(p.days["2026-12-14"]).toEqual({ best: before14.best, bestPct: 100, stars: 3, attempts: 5, completed: true });
+    expect(p.days["2026-12-15"]).toEqual({ best: 200, bestPct: 100, stars: 2, attempts: 1, completed: true });
+    expect(p.days["2026-12-16"]!.best).toBe(10);
+    expect(Object.keys(p.days).sort()).toEqual(["2026-12-14", "2026-12-15", "2026-12-16"]);
+    // Idempotent, and junk changes nothing.
+    expect(mergeDailyProgress(remote)).toBe(false);
+    expect(mergeDailyProgress("{not json")).toBe(false);
+    expect(mergeDailyProgress("null")).toBe(false);
   });
 
   it("survives a corrupt store", () => {

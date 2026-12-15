@@ -276,9 +276,27 @@ through the normal `startChallenge()` pipeline as a synthetic
 - **Progress** lives in its own key, `hexrain.daily.v1`
   (`{ days: { [day]: { best, bestPct, stars, attempts, completed } } }`).
   It never touches `hexrain.challenges.v1`, block unlocks or block
-  achievements. Not yet mirrored to the CloudKit `Progress` record.
+  achievements. Mirrored to a private `Progress`-type record named
+  `dailyProgress` (`syncDailyUp` / `pullDailyDown` in `cloudSync.ts`)
+  and **merged per day, best-of each field** (`mergeDailyProgress`) —
+  not last-write-wins, so two devices never lose each other's days.
 - **Leaderboard**: the generic `Score` record, key `daily:<day>`,
   version = the generator rule's `version`. Shown on the intro screen.
+- **Entry points**: the menu's DAILY CHALLENGE button (status line:
+  date · stars or % · streak), and `?daily=YYYY-MM-DD` deep links
+  (`Game.openDaily`; web query param + iOS universal link via the
+  second component in `public/.well-known/apple-app-site-association`).
+  An invalid or future day lands on today.
+- **Share**: daily complete / game-over screens have SHARE RESULT
+  (`shareDailyResult` in `share.ts`) — share sheet on iOS, clipboard
+  on desktop.
+- **Rollover**: `checkDayRollover` (30 s tick + on foreground)
+  re-renders when the local date changes.
+
+The intro, complete and challenge game-over screens share the select
+screen's flat chrome (role-named CSS variables scoped to `.cs`,
+`.challenge-intro`, `.challenge-gameover` at the end of `style.css`).
+The endless menu and game-over are not restyled.
 
 A **pack is a roster block** under a shelf name (`PACK_NAMES` in
 `challenges.ts`). Ids (`B-I`), the progress key and the unlock rule are

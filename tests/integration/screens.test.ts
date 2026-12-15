@@ -37,7 +37,8 @@ function buildDom(): {
             <button data-difficulty="hardcore"></button>
           </div>
           <button class="play-btn" data-action="play">PLAY</button>
-          <button data-action="challenges">CHALLENGES</button>
+          <button data-action="open-daily"><span id="menuDailyStatus"></span></button>
+          <button data-action="challenges">CHALLENGE PACKS</button>
           <button data-action="challenge-editor">EDITOR</button>
           <button data-action="open-blocks">BLOCKS</button>
           <button data-action="toggle-sfx"></button>
@@ -122,13 +123,47 @@ describe("DOM smoke per screen", () => {
     expect(overlay.querySelector('[data-difficulty="medium"]')).toBeTruthy();
   });
 
-  it("CHALLENGES button opens the challenge select", async () => {
+  it("DAILY CHALLENGE menu button opens today's daily", async () => {
+    const { overlay, internals } = await bootGame();
+    expect(overlay.querySelector("#menuDailyStatus")!.textContent).toMatch(/New$/);
+    expect(clickAction(overlay, "open-daily")).toBe(true);
+    expect(internals.state).toBe("challengeSelect");
+    expect(overlay.querySelector('[data-action="cs-tab"][data-tab="daily"]')!.classList.contains("on")).toBe(true);
+    expect(overlay.querySelector('[data-action="daily-play"]')).toBeTruthy();
+  });
+
+  it("CHALLENGE PACKS menu button opens the pack shelf", async () => {
     const { overlay, internals } = await bootGame();
     expect(clickAction(overlay, "challenges")).toBe(true);
     expect(internals.state).toBe("challengeSelect");
-    // Lands on the daily, with today's PLAY ready.
-    expect(overlay.querySelector('[data-action="cs-tab"][data-tab="daily"]')!.classList.contains("on")).toBe(true);
-    expect(overlay.querySelector('[data-action="daily-play"]')).toBeTruthy();
+    expect(overlay.querySelector('[data-action="cs-tab"][data-tab="packs"]')!.classList.contains("on")).toBe(true);
+    expect(overlay.querySelectorAll('[data-action="pack-select"]')).toHaveLength(6);
+  });
+
+  it("a ?daily= deep link opens that day, and a bad one falls back to today", async () => {
+    const { overlay, internals } = await bootGame();
+    const g = internals as unknown as { openDaily(day: string): void };
+    g.openDaily("not-a-day");
+    expect(internals.state).toBe("challengeSelect");
+    expect(overlay.querySelector(".cs-tile.selected")!.classList.contains("today")).toBe(true);
+    g.openDaily("2999-01-01");
+    expect(overlay.querySelector(".cs-tile.selected")!.classList.contains("today")).toBe(true);
+  });
+
+  it("daily complete and game over offer SHARE; roster ones don't", async () => {
+    const { overlay, internals } = await bootGame();
+    clickAction(overlay, "open-daily");
+    clickAction(overlay, "daily-play");
+    clickAction(overlay, "challenge-go");
+    (internals as unknown as { completeChallenge(): void }).completeChallenge();
+    expect(overlay.querySelector('[data-action="daily-share"]')).toBeTruthy();
+    clickAction(overlay, "challenge-back");
+    openPacks(overlay);
+    overlay.querySelector<HTMLElement>('[data-challenge-id="1-1"]')!
+      .dispatchEvent(new Event("click", { bubbles: true }));
+    clickAction(overlay, "challenge-go");
+    (internals as unknown as { completeChallenge(): void }).completeChallenge();
+    expect(overlay.querySelector('[data-action="daily-share"]')).toBeNull();
   });
 
   it("Packs tab shelves all six packs and remembers the tab", async () => {
@@ -146,7 +181,7 @@ describe("DOM smoke per screen", () => {
 
   it("daily PLAY opens the intro and GO starts today's run", async () => {
     const { overlay, internals } = await bootGame();
-    clickAction(overlay, "challenges");
+    clickAction(overlay, "open-daily");
     expect(clickAction(overlay, "daily-play")).toBe(true);
     expect(internals.state).toBe("challengeIntro");
     expect(overlay.innerHTML).toContain("DAILY");
@@ -157,7 +192,7 @@ describe("DOM smoke per screen", () => {
 
   it("a daily run banks to the daily store and leaves roster progress alone", async () => {
     const { overlay, internals } = await bootGame();
-    clickAction(overlay, "challenges");
+    clickAction(overlay, "open-daily");
     clickAction(overlay, "daily-play");
     clickAction(overlay, "challenge-go");
     const g = internals as unknown as { score: number; completeChallenge(): void; endChallengeRun(): void; activeChallenge: { id: string } };

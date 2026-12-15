@@ -28,10 +28,12 @@ export interface ChallengeCompleteProps {
   /** Optional: callback fired each time a star pops (so the caller
    *  can play an SFX cue). */
   onStarPop?: (idx: number, earned: boolean) => void;
+  /** Daily runs: offer SHARE. */
+  canShare?: boolean;
 }
 
 export const ChallengeComplete: Screen<ChallengeCompleteProps> = {
-  render({ idLabel, name, score, best, isNewBest, thresholds, earnedStars, newlyUnlocked }) {
+  render({ idLabel, name, score, best, isNewBest, thresholds, earnedStars, newlyUnlocked, canShare }) {
     const starHtml: string[] = [];
     for (let i = 0; i < 3; i++) {
       const filled = i < earnedStars;
@@ -76,6 +78,7 @@ export const ChallengeComplete: Screen<ChallengeCompleteProps> = {
         <p class="tagline">${isNewBest ? "NEW BEST" : `Best ${best}`}</p>
         ${unlockBanner}
         <button type="button" class="play-btn" data-action="play">PLAY AGAIN</button>
+        ${canShare ? '<button type="button" class="challenge-back challenge-share" data-action="daily-share">Share result</button>' : ""}
         <button type="button" class="challenge-back" data-action="challenge-back">Back</button>
         <button type="button" class="challenge-back" data-action="challenge-menu">Main menu</button>
       </div>

@@ -4694,3 +4694,155 @@ body:not(.in-play) #touchbar {
 .cs .challenge-official {
   flex: none;
 }
+
+/* --- menu: the daily's entry point -------------------------------- */
+.menu-daily {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 9px 0 8px;
+}
+
+.menu-daily-status {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  opacity: 0.8;
+  font-feature-settings: "tnum" 1;
+}
+
+.menu-daily.done .menu-daily-status {
+  color: #f2b53b;
+  opacity: 1;
+}
+
+/* ==================================================================
+   Challenge flow screens — intro, complete, challenge game-over — in
+   the same flat chrome as the select screen, so a run starts and ends
+   in the look it was picked from. Same role names as `.cs`; scoped to
+   these wrappers, so the endless menu and game-over keep their own.
+   ================================================================== */
+.challenge-intro,
+.challenge-gameover {
+  --ground: #12141f;
+  --panel: #1a1e2e;
+  --line: #2c3350;
+  --ink: #e8ecf3;
+  --muted: #8c97b4;
+  --btn-strong-bg: #2c4a7c;
+  --btn-strong-border: #3e6099;
+  --start-bg: #3f5c99;
+  --start-border: #7d9bd6;
+  --done: #3fb98c;
+  --tried: #f2b53b;
+  width: 100%;
+  max-width: 420px;
+  color: var(--ink);
+  font-feature-settings: "tnum" 1;
+}
+
+.challenge-intro h1,
+.challenge-gameover h1 {
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+
+.challenge-gameover h1 {
+  font-size: clamp(26px, 7vw, 36px);
+  letter-spacing: 0.1em;
+}
+
+.challenge-intro .id {
+  padding: 4px 10px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.challenge-intro .meta,
+.challenge-intro .tagline,
+.challenge-gameover .tagline {
+  color: var(--muted);
+  letter-spacing: 0.06em;
+}
+
+.challenge-intro .play-btn,
+.challenge-gameover .play-btn {
+  width: min(100%, 300px);
+  padding: 14px 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #fff;
+  background: var(--start-bg);
+  border: 1px solid var(--start-border);
+  box-shadow: none;
+}
+
+.challenge-intro .play-btn:hover,
+.challenge-intro .play-btn:active,
+.challenge-gameover .play-btn:hover,
+.challenge-gameover .play-btn:active {
+  background: #4a6bb0;
+  border-color: var(--start-border);
+  box-shadow: none;
+  transform: none;
+}
+
+.challenge-intro .challenge-back,
+.challenge-gameover .challenge-back {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--ink);
+  background: var(--panel);
+  border-color: var(--line);
+}
+
+.challenge-intro .challenge-back:hover,
+.challenge-intro .challenge-back:active,
+.challenge-gameover .challenge-back:hover,
+.challenge-gameover .challenge-back:active {
+  background: var(--btn-strong-bg);
+  border-color: var(--btn-strong-border);
+}
+
+.challenge-intro .challenge-share,
+.challenge-gameover .challenge-share {
+  background: var(--btn-strong-bg);
+  border-color: var(--btn-strong-border);
+}
+
+.challenge-intro .leaderboard-panel {
+  background: var(--panel);
+  border-color: var(--line);
+}
+
+.challenge-intro .leaderboard-panel-title {
+  color: var(--muted);
+  letter-spacing: 0.14em;
+}
+
+.challenge-intro .challenge-complete-banner {
+  color: var(--done);
+  text-shadow: none;
+}
+
+.challenge-gameover .challenge-pct {
+  font-size: 64px;
+  text-shadow: none;
+}
+
+.challenge-gameover .challenge-pct.partial {
+  color: var(--tried);
+}
+
+.challenge-gameover .challenge-pct.full {
+  color: var(--done);
+}

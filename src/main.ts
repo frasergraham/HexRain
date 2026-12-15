@@ -44,6 +44,22 @@ function challengeFromUrl(raw: string | null | undefined): string | null {
   }
 }
 
+// `?daily=YYYY-MM-DD` — a shared daily result. Same two entry points.
+function dailyFromUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    return new URL(raw, window.location.origin).searchParams.get("daily");
+  } catch {
+    return null;
+  }
+}
+
+const sharedDaily = new URLSearchParams(window.location.search).get("daily");
+if (sharedDaily) {
+  window.history.replaceState({}, "", window.location.pathname);
+  game.openDaily(sharedDaily);
+}
+
 const sharedChallenge = new URLSearchParams(window.location.search).get("challenge");
 if (sharedChallenge) {
   window.history.replaceState({}, "", window.location.pathname);
@@ -56,12 +72,16 @@ if (sharedChallenge) {
 void App.getLaunchUrl().then((u) => {
   const id = challengeFromUrl(u?.url);
   if (id) void game.openSingleChallenge(id, "menu");
+  const day = dailyFromUrl(u?.url);
+  if (day) game.openDaily(day);
 });
 
 // Warm taps: subscribe for the rest of the app lifetime.
 void App.addListener("appUrlOpen", ({ url }) => {
   const id = challengeFromUrl(url);
   if (id) void game.openSingleChallenge(id, "menu");
+  const day = dailyFromUrl(url);
+  if (day) game.openDaily(day);
 });
 
 // Cold-launch CloudKit sync. Personal sync (private DB) needs an

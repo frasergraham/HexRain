@@ -19,6 +19,7 @@
 import type { ChallengeDef, ChallengeStarThresholds } from "./challenges";
 import { awardStars, computeStarThresholds } from "./challenges";
 import { generateChallenge } from "./challengeGen";
+import { syncDailyUp } from "./cloudSync";
 import { loadJson, saveJson } from "./storage";
 import { STORAGE_KEYS } from "./storageKeys";
 
@@ -264,7 +265,42 @@ export function saveDailyRun(day: string, score: number, pct01: number, complete
   };
   p.days[day] = next;
   saveJson(STORAGE_KEYS.dailyProgress, p);
+  syncDailyUp();
   return next;
+}
+
+/** Fold another device's daily results into this one's. Per day, per
+ *  field, the better value wins — so unlike a last-write-wins blob, a
+ *  merge can never lose a best, a star or a completed day, whichever
+ *  device played last. Returns true if anything local changed. */
+export function mergeDailyProgress(remoteJson: string): boolean {
+  let remote: unknown;
+  try { remote = JSON.parse(remoteJson); } catch { return false; }
+  const days = (remote as { days?: unknown } | null)?.days;
+  if (!days || typeof days !== "object") return false;
+  const local = loadDailyProgress();
+  const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, v) : 0);
+  let changed = false;
+  for (const [day, raw] of Object.entries(days as Record<string, Partial<DailyRecord> | null>)) {
+    if (!isDay(day) || day < DAILY_EPOCH || !raw || typeof raw !== "object") continue;
+    const prev = dailyRecord(local, day);
+    const next: DailyRecord = {
+      best: Math.max(prev.best, Math.round(num(raw.best))),
+      bestPct: Math.max(prev.bestPct, Math.min(100, Math.round(num(raw.bestPct)))),
+      stars: Math.max(prev.stars, Math.min(3, Math.round(num(raw.stars)))),
+      attempts: Math.max(prev.attempts, Math.round(num(raw.attempts))),
+      completed: prev.completed || raw.completed === true,
+    };
+    if (
+      next.best !== prev.best || next.bestPct !== prev.bestPct || next.stars !== prev.stars ||
+      next.attempts !== prev.attempts || next.completed !== prev.completed
+    ) {
+      local.days[day] = next;
+      changed = true;
+    }
+  }
+  if (changed) saveJson(STORAGE_KEYS.dailyProgress, local);
+  return changed;
 }
 
 /** Consecutive completed days ending today — or yesterday, so a streak

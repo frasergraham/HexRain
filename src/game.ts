@@ -113,7 +113,7 @@ import {
 } from "./cloudSync";
 import { challengeContentHash, officialChallengeVersion } from "./challengeVersion";
 import { getUserRecordName, isCloudKitAvailable } from "./cloudKit";
-import { shareChallenge } from "./share";
+import { shareChallenge, shareDailyResult } from "./share";
 import { hashSeed, mulberry32, type Random } from "./rng";
 import { loadBool, loadJson, loadString, removeKey, saveBool, saveJson, saveString } from "./storage";
 import {
@@ -121,6 +121,7 @@ import {
   dailyLock,
   dailyRecord,
   dailyStarThresholds,
+  dailyStreak,
   dailyVersion,
   dayOfDailyId,
   formatDayShort,
@@ -865,6 +866,12 @@ export class Game {
       if (!document.hidden) recoverResize();
     });
     window.addEventListener("pageshow", recoverResize);
+    // Midnight rollover for the daily: a slow tick while the page is
+    // open, plus an immediate check when the app comes back to front.
+    setInterval(() => this.checkDayRollover(), 30_000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) this.checkDayRollover();
+    });
     window.addEventListener("focus", recoverResize);
 
     if (isTouchDevice()) this.touchbar.classList.add("show");
@@ -1046,10 +1053,25 @@ export class Game {
         return;
       }
       // CHALLENGES menu button.
+      // Menu: DAILY CHALLENGE lands on today; CHALLENGE PACKS on the shelf.
+      const dailyMenuBtn = target?.closest('button[data-action="open-daily"]') as HTMLButtonElement | null;
+      if (dailyMenuBtn) {
+        playSfx("click");
+        this.openDaily(todayLocal());
+        return;
+      }
       const challengesBtn = target?.closest('button[data-action="challenges"]') as HTMLButtonElement | null;
       if (challengesBtn) {
         playSfx("click");
+        saveString(STORAGE_KEYS.challengeSelectTab, "packs");
         this.openChallengeSelect();
+        return;
+      }
+      // Daily: share the result of the run just played.
+      const dailyShareBtn = target?.closest('button[data-action="daily-share"]') as HTMLButtonElement | null;
+      if (dailyShareBtn) {
+        playSfx("click");
+        void this.shareDaily(dailyShareBtn);
         return;
       }
       // CHALLENGE EDITOR menu button. Locked behind the unlock-all IAP;
@@ -2559,6 +2581,7 @@ export class Game {
     this.refreshAudioToggles();
     this.refreshChallengeEditorLock();
     this.refreshLeaderboardMenuButton();
+    this.refreshDailyMenuButton();
     // Score is always 0 on the menu — the BEST readout is the only
     // useful number. Hide the score block until a run starts.
     this.setScoreVisible(false);
@@ -4341,6 +4364,74 @@ export class Game {
     }
   }
 
+  // Open the challenge select on the Daily tab at a given day. Used by
+  // the menu button and by `?daily=` deep links (main.ts). A day that
+  // doesn't exist — malformed, before the epoch, or still in the
+  // future for this player's clock — lands on today instead. Ignored
+  // mid-run: a link tapped during play must not throw the run away.
+  openDaily(day: string): void {
+    if (this.state === "playing" || this.state === "paused") return;
+    const today = todayLocal();
+    this.selectedDay = isDay(day) && day >= DAILY_EPOCH && day <= today ? day : today;
+    saveString(STORAGE_KEYS.challengeSelectTab, "daily");
+    this.setGameMode("endless");
+    this.activeChallenge = null;
+    this.effectOverrides = null;
+    this.openChallengeSelect();
+  }
+
+  // The line under DAILY CHALLENGE on the menu: what today is, and
+  // where the player stands on it.
+  private refreshDailyMenuButton(): void {
+    const el = this.overlay.querySelector<HTMLElement>("#menuDailyStatus");
+    if (!el) return;
+    const today = todayLocal();
+    const progress = loadDailyProgress();
+    const rec = dailyRecord(progress, today);
+    const streak = dailyStreak(progress, today);
+    const parts = [formatDayShort(today)];
+    if (rec.completed) parts.push(`${"★".repeat(rec.stars)}${"☆".repeat(3 - rec.stars)}`);
+    else if (rec.attempts > 0) parts.push(`${rec.bestPct}%`);
+    else parts.push("New");
+    if (streak > 1) parts.push(`${streak}-day streak`);
+    el.textContent = parts.join(" · ");
+    el.closest("button")?.classList.toggle("done", rec.completed);
+  }
+
+  private async shareDaily(btn: HTMLButtonElement): Promise<void> {
+    const def = this.activeChallenge;
+    if (!def || !isDailyChallenge(def)) return;
+    const day = dayOfDailyId(def.id);
+    const completed = this.state === "challengeComplete";
+    const outcome = await shareDailyResult({
+      day,
+      dayLabel: formatDayShort(day),
+      name: def.name,
+      score: this.score,
+      stars: completed ? awardStars(this.score, dailyStarThresholds(day)) : 0,
+      completed,
+      pct: Math.max(0, Math.min(99, Math.floor(this.progress * 100))),
+    });
+    if (outcome === "copied" || outcome === "failed") {
+      const original = btn.textContent;
+      btn.textContent = outcome === "copied" ? "Copied" : "Couldn't share";
+      setTimeout(() => { if (btn.isConnected) btn.textContent = original; }, 1400);
+    }
+  }
+
+  // The daily turns over at local midnight. A screen left open across
+  // it should show the new day without a relaunch: re-render when the
+  // date has moved, and follow "today" if that is what was selected.
+  private lastSeenDay = todayLocal();
+  private checkDayRollover(): void {
+    const today = todayLocal();
+    if (today === this.lastSeenDay) return;
+    if (this.selectedDay === this.lastSeenDay) this.selectedDay = null;
+    this.lastSeenDay = today;
+    if (this.state === "challengeSelect") this.renderChallengeSelect();
+    else if (this.state === "menu") this.refreshDailyMenuButton();
+  }
+
   // Days older than the free window open with the unlock-all purchase
   // (or debug), the same switch that opens every pack.
   private isDailyArchiveOpen(): boolean {
@@ -4976,6 +5067,7 @@ export class Game {
       thresholds,
       earnedStars: awardStars(this.score, thresholds),
       newlyUnlocked,
+      canShare: isDaily,
       onStarPop: (_i: number, earned: boolean) => {
         if (earned) playSfx("impact");
       },
@@ -5205,6 +5297,7 @@ export class Game {
         best,
         challengeName: def.name,
         challengeId: isDaily ? formatDayShort(dayOfDailyId(def.id)) : def.id,
+        canShare: isDaily,
         challengeProgress: this.progress,
       });
       this.overlay.classList.remove("hidden");

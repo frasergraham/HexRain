@@ -17,6 +17,8 @@ export interface GameOverProps {
   challengeId?: string;
   /** 0–1; rendered as a percentage. */
   challengeProgress?: number;
+  /** Daily runs: offer SHARE. */
+  canShare?: boolean;
 }
 
 const DIFFICULTY_BUTTONS_HTML = `
@@ -53,6 +55,7 @@ export const GameOver: Screen<GameOverProps> = {
           <div class="${pctCls}">${pct}%</div>
           <p class="tagline">Score ${props.score} · Best ${props.best}</p>
           <button type="button" class="play-btn" data-action="play">RETRY</button>
+          ${props.canShare ? '<button type="button" class="challenge-back challenge-share" data-action="daily-share">Share result</button>' : ""}
           <button type="button" class="challenge-back" data-action="challenge-back">Back to challenges</button>
           <button type="button" class="challenge-back" data-action="challenge-menu">Main menu</button>
         </div>

@@ -8,6 +8,11 @@
             "/": "/",
             "?": { "challenge": "?*" },
             "comment": "Open shared community challenges in the app"
+          },
+          {
+            "/": "/",
+            "?": { "daily": "????-??-??" },
+            "comment": "Open a shared daily challenge in the app"
           }
         ]
       }
