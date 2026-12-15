@@ -4374,6 +4374,11 @@ export class Game {
     const today = todayLocal();
     this.selectedDay = isDay(day) && day >= DAILY_EPOCH && day <= today ? day : today;
     saveString(STORAGE_KEYS.challengeSelectTab, "daily");
+    // A link can arrive on any screen, the editor included.
+    this.editingCustom = null;
+    this.editorDialog = null;
+    this.setEditorActive(false);
+    this.singleChallenge = null;
     this.setGameMode("endless");
     this.activeChallenge = null;
     this.effectOverrides = null;
@@ -4490,6 +4495,13 @@ export class Game {
   // pulls land. Cheap no-op when the challenge select isn't open.
   refreshChallengeSelectIfOpen(): void {
     if (this.state === "challengeSelect") this.renderChallengeSelect();
+  }
+
+  // The cold-launch pull can merge in daily results from another device;
+  // the menu's daily status line shows them too.
+  refreshAfterCloudPull(): void {
+    this.refreshChallengeSelectIfOpen();
+    if (this.state === "menu") this.refreshDailyMenuButton();
   }
 
   async openSingleChallenge(recordName: string, origin: "menu" | "challengeSelect" = "menu"): Promise<void> {
@@ -8042,7 +8054,12 @@ export class Game {
   // Challenge content has its own CloudKit override channel via
   // officialOverrides; this getter is not the seam for that.
   private cfg(): DifficultyConfig {
-    if (this.gameMode === "challenge") return DIFFICULTY_CONFIG[this.difficulty];
+    if (this.gameMode === "challenge") {
+      // The daily is one board for everyone, so the menu's endless
+      // difficulty must not change it (PAINFUL alone moves dangerSize).
+      if (isDailyChallenge(this.activeChallenge)) return DIFFICULTY_CONFIG.medium;
+      return DIFFICULTY_CONFIG[this.difficulty];
+    }
     return this.endlessSnapshot.config;
   }
 

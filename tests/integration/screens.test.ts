@@ -9,6 +9,7 @@
 // `back` paths that orphan the player on the wrong state.
 
 import { describe, expect, it, beforeEach } from "vitest";
+import { addDays, todayLocal } from "../../src/daily";
 
 function buildDom(): {
   canvas: HTMLCanvasElement;
@@ -143,8 +144,13 @@ describe("DOM smoke per screen", () => {
   it("a ?daily= deep link opens that day, and a bad one falls back to today", async () => {
     const { overlay, internals } = await bootGame();
     const g = internals as unknown as { openDaily(day: string): void };
-    g.openDaily("not-a-day");
+    const yesterday = addDays(todayLocal(), -1);
+    g.openDaily(yesterday);
     expect(internals.state).toBe("challengeSelect");
+    const picked = overlay.querySelector<HTMLElement>(".cs-tile.selected")!;
+    expect(picked.dataset.day).toBe(yesterday);
+    expect(picked.classList.contains("today")).toBe(false);
+    g.openDaily("not-a-day");
     expect(overlay.querySelector(".cs-tile.selected")!.classList.contains("today")).toBe(true);
     g.openDaily("2999-01-01");
     expect(overlay.querySelector(".cs-tile.selected")!.classList.contains("today")).toBe(true);
@@ -158,6 +164,13 @@ describe("DOM smoke per screen", () => {
     (internals as unknown as { completeChallenge(): void }).completeChallenge();
     expect(overlay.querySelector('[data-action="daily-share"]')).toBeTruthy();
     clickAction(overlay, "challenge-back");
+    // A daily run that dies offers it too.
+    clickAction(overlay, "daily-play");
+    clickAction(overlay, "challenge-go");
+    (internals as unknown as { endGame(): void }).endGame();
+    expect(internals.state).toBe("gameover");
+    expect(overlay.querySelector('[data-action="daily-share"]')).toBeTruthy();
+    (internals as unknown as { openDaily(day: string): void }).openDaily(todayLocal());
     openPacks(overlay);
     overlay.querySelector<HTMLElement>('[data-challenge-id="1-1"]')!
       .dispatchEvent(new Event("click", { bubbles: true }));

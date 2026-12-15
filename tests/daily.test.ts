@@ -93,7 +93,7 @@ describe("daily generator", () => {
       const def = dailyChallenge(day);
       // validateChallenge checks roster id shape too; a daily has its
       // own id space, so only wave-level errors count here.
-      const errs = validateChallenge(def).filter((e) => !/\bid\b/i.test(e));
+      const errs = validateChallenge(def).filter((e) => !/^id (must match|block|index) /.test(e));
       expect(errs, day).toEqual([]);
       for (const line of def.waves) expect(() => parseWaveLine(line), `${day}: ${line}`).not.toThrow();
       expect(def.waves.length, day).toBe(8 + 2 * def.difficulty);

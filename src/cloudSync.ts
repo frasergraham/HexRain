@@ -17,6 +17,7 @@
 import { loadDailyProgress, mergeDailyProgress } from "./daily";
 import {
   fetchRecord as nativeFetchRecord,
+  fetchRecordChecked,
   getAccountStatus,
   getUserRecordName,
   isAccountReady,
@@ -161,6 +162,7 @@ async function doSyncProgressUp(): Promise<void> {
 const DAILY_RECORD_NAME = "dailyProgress";
 let dailySyncTimer: ReturnType<typeof setTimeout> | null = null;
 let dailySyncInFlight = false;
+let dailySyncDirty = false;
 
 export function syncDailyUp(): void {
   if (!isCloudKitAvailable()) return;
@@ -172,24 +174,39 @@ export function syncDailyUp(): void {
 }
 
 async function doSyncDailyUp(): Promise<void> {
-  if (dailySyncInFlight) return;
+  // A result banked while a push is in flight goes out in a follow-up
+  // push rather than waiting for the next run to end.
+  if (dailySyncInFlight) {
+    dailySyncDirty = true;
+    return;
+  }
   if (!(await isCloudReady())) return;
   dailySyncInFlight = true;
   try {
-    await pullDailyDown();
+    // Never push without having merged the cloud copy first: a failed
+    // fetch followed by a successful write would replace every other
+    // device's days with this device's. The next run retries.
+    if (!(await pullDailyDown())) return;
     await upsertRecord("private", PROGRESS_RECORD_TYPE, DAILY_RECORD_NAME, {
       payload: JSON.stringify(loadDailyProgress()),
       modifiedAt: Date.now(),
     });
   } finally {
     dailySyncInFlight = false;
+    if (dailySyncDirty) {
+      dailySyncDirty = false;
+      syncDailyUp();
+    }
   }
 }
 
-async function pullDailyDown(): Promise<void> {
-  const cloud = await fetchRecord("private", DAILY_RECORD_NAME);
-  const payload = cloud ? stringField(cloud.fields["payload"]) : null;
+// False when the cloud copy could not be read (as opposed to not existing).
+async function pullDailyDown(): Promise<boolean> {
+  const { ok, record } = await fetchRecordChecked("private", DAILY_RECORD_NAME);
+  if (!ok) return false;
+  const payload = record ? stringField(record.fields["payload"]) : null;
   if (payload) mergeDailyProgress(payload);
+  return true;
 }
 
 // Pull progress + custom challenges down on cold launch. Last-write-

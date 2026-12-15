@@ -186,6 +186,8 @@ function renderDaily(props: ChallengeSelectProps): string {
     ? `<button type="button" class="cs-play" data-action="daily-play" data-day="${day}">${
         rec.completed ? "Play again" : rec.attempts > 0 ? "Retry" : "Play"
       }</button>`
+    : lock !== "archive"
+    ? `<div class="cs-locked"><p>The daily challenge starts ${escapeHtml(formatDayShort(DAILY_EPOCH))}.</p></div>`
     : `
       <div class="cs-locked">
         <p>Days more than ${DAILY_FREE_WINDOW - 1} back open with Unlock All.</p>

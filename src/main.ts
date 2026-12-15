@@ -54,13 +54,16 @@ function dailyFromUrl(raw: string | null | undefined): string | null {
   }
 }
 
-const sharedDaily = new URLSearchParams(window.location.search).get("daily");
+// Read both before either strips the query string. A link carrying both
+// lands on the challenge, which opens last.
+const launchParams = new URLSearchParams(window.location.search);
+const sharedDaily = launchParams.get("daily");
+const sharedChallenge = launchParams.get("challenge");
 if (sharedDaily) {
   window.history.replaceState({}, "", window.location.pathname);
   game.openDaily(sharedDaily);
 }
 
-const sharedChallenge = new URLSearchParams(window.location.search).get("challenge");
 if (sharedChallenge) {
   window.history.replaceState({}, "", window.location.pathname);
   void game.openSingleChallenge(sharedChallenge, "menu");
@@ -95,7 +98,7 @@ void App.addListener("appUrlOpen", ({ url }) => {
 // the new data without a manual back-and-forth.
 void (async () => {
   await Promise.all([
-    pullProgressDown().then(() => game.refreshChallengeSelectIfOpen()),
+    pullProgressDown().then(() => game.refreshAfterCloudPull()),
     pullOfficialOverrides().then(() => game.refreshChallengeSelectIfOpen()),
     pullEndlessBalanceConfig(),
   ]);

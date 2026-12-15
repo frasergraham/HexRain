@@ -515,6 +515,7 @@ body.editor-previewing #app {
   margin: 0;
   flex-wrap: nowrap;
   width: 340px;
+  max-width: 100%;
 }
 
 .difficulty-buttons button {
@@ -877,6 +878,8 @@ body:not(.in-play) .hud-right {
   margin: 0;
   padding: 12px 0;
   width: 340px;
+  /* Narrow phones (≤375pt) leave the overlay under 340px of content box. */
+  max-width: 100%;
   background: rgba(91, 139, 255, 0.18);
   color: #e8ecff;
   border: 2px solid rgba(91, 139, 255, 0.55);
@@ -2144,6 +2147,7 @@ body:not(.in-play) .hud-right {
      consistent. .play-btn baseline is 340px; we inherit the rest of
      its styling and just tweak the inner padding to match. */
   width: 340px;
+  max-width: 100%;
   padding: 12px 0;
   font-size: 18px;
   letter-spacing: 0.18em;

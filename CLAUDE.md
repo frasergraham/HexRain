@@ -12,6 +12,7 @@ npm install
 npm run dev          # http://localhost:5173
 npm run build        # tsc + vite build into ./dist (Railway, hexrain.xyz)
 npm run ios:sync     # build:ios + cap sync ios + patch-cap-plugins
+npm run ios:release  # test + ios:sync + archive + export + upload to TestFlight (macOS)
 ```
 
 The web build is deployed by **Railway** (`railway.json`) — Nixpacks
@@ -21,6 +22,12 @@ environment at `hexrain-hexrain-pr-N.up.railway.app`. `vite.config.ts`
 pins `base: "/"` and `outDir: "dist"`. The iOS build uses `build:ios`
 which only overrides `base="./"` (relative URLs are required inside
 the WKWebView, served from a non-root origin).
+
+`ios:release` (`ios/Scripts/release.sh`) needs `APPLE_API_KEY` (path to
+the `.p8`), `APP_STORE_API_KEY` and `APP_STORE_API_ISSUER` — the same
+three Hexwalls uses. `-- --no-upload` stops after the export;
+`-- --build N` sets `CURRENT_PROJECT_VERSION` first. Signing is
+automatic, driven by the API key.
 
 Add `?debug=1` to the URL for **DEBUG buttons** on the menu that start a
 fresh run at 199 / 399 / 599. Runs started this way don't bank a high
@@ -267,6 +274,8 @@ through the normal `startChallenge()` pipeline as a synthetic
 - **The week climbs**: difficulty Mon→Sun is `1,2,2,3,3,4,5`, with
   `8 + 2×difficulty` waves. Spawn order is seeded by the id (same
   per-wave `hashSeed` as the roster); physics outcomes still vary.
+  A daily always runs on `DIFFICULTY_CONFIG.medium`, whatever the menu's
+  endless difficulty is — one board, one set of rules.
 - **Day boundary is local midnight** (`todayLocal`). Day strings are
   names, and arithmetic on them is UTC so DST can't skip one.
 - **Availability** (`dailyLock`): today + the previous 6 days are free
