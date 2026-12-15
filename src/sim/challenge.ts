@@ -215,6 +215,7 @@ export function runChallenge(
   const state = initSimState(cfg, difficulty, skill, rng);
 
   let t = 0;
+  let wavesCleared = 0;
   for (let i = 0; i < def.waves.length; i++) {
     if (state.death !== null) break;
     let wave: ParsedWave;
@@ -228,6 +229,7 @@ export function runChallenge(
     const { endT } = runWave(state, wave, t, spawnRng);
     t = endT;
     if (endT > state.tNow) advanceTo(state, endT);
+    if (state.death === null) wavesCleared = i + 1;
   }
 
   finalizeRun(state);
@@ -241,5 +243,6 @@ export function runChallenge(
     fastPayouts: state.fastPayouts,
     difficulty,
     skill: skill.name,
+    wavesCleared,
   };
 }

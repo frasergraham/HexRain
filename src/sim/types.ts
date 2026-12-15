@@ -84,4 +84,8 @@ export interface RunResult {
   fastPayouts: number;
   difficulty: Difficulty;
   skill: string;
+  /** Challenge runs only: waves fully cleared before the run ended.
+   *  Equals the wave count on a clear; on a death it is the index of
+   *  the wave that killed the player. */
+  wavesCleared?: number;
 }

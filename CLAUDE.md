@@ -42,6 +42,26 @@ relative deltas between configs more than absolute scores. Skill
 profiles in `src/sim/skills.ts` are calibrated against Game Center
 top-of-leaderboard data; recalibrate when telemetry changes.
 
+## Challenge workbench
+
+```sh
+npm run challenges -- rate --roster                    # all 30 roster challenges
+npm run challenges -- rate 4-5 --waves                 # one challenge, with its wave list
+npm run challenges -- rate --daily 2026-12-14 --days 7 # a week of dailies
+npm run challenges -- rate --file my.json              # JSON ({waves:[…]}) or one wave per line
+npm run challenges -- gen --difficulty 3 --count 5     # generate + rate
+npm run challenges -- gen --difficulty 4 --fit --out c.json   # redraw until rated == target
+```
+
+`rate` plays each challenge with the four sim skill profiles
+(`--runs`, default 200 each) and prints the **target** rating next to
+the **measured** one, clear rate per skill, the share of runs earning
+each star, and the wave that ends the most runs. `gen` runs
+`src/challengeGen.ts` and rates the output. Measured rating = mean
+clear rate mapped through `RATING_ANCHORS` in `src/sim/rate.ts`. Same
+caveat as the balance simulator: trust ordering and gaps, not absolute
+percentages.
+
 ## Module layout (`src/`)
 
 | File | Purpose |
@@ -62,6 +82,7 @@ top-of-leaderboard data; recalibrate when telemetry changes.
 | `wavePresets.ts` | Editor preset library (calm rain, scripted, etc.) |
 | `wavePreview.ts` | Renders the small wave-preview canvas in the editor |
 | `challenges.ts` | Roster of 30 hand-authored challenges, `ChallengeProgress` persistence, star thresholds |
+| `challengeGen.ts` | `generateChallenge(seedKey, difficulty)` — pure wave-DSL generator. Content: the daily calls it by date, so don't edit in place once shipped |
 | `daily.ts` | Daily challenge: day arithmetic, date-keyed generator (`dailyChallenge(day)`), availability (`dailyLock`), `DailyProgress` persistence + streak |
 | `customChallenges.ts` | Player-authored challenge store, publish/install metadata, validators |
 | `storeKit.ts` | iOS StoreKit 2 bridge for the "Unlock All Challenges" IAP |
@@ -79,7 +100,7 @@ top-of-leaderboard data; recalibrate when telemetry changes.
 | **`scoring.ts`** | `stepMilestones(score, tiers, startIdx)` + `highestTierCrossed(banked, tiers)` — pure milestone awards |
 | **`spawnKind.ts`** | `DIFFICULTY_CONFIG`, tier-weight + score-gate constants, `pickKind` / `pickKindWithWeights` / `pickHelpfulKind` / `pickChallengeKind` — pure spawn-balance data shared by `game.ts` and the offline sim |
 | **`endlessBalance.ts`** | CloudKit-delivered overrides for endless balance — per-difficulty `DifficultyConfig` + global endless tunables. Mirrors `officialOverrides.ts` shape. `snapshotEndlessBalance(d)` captured at run start so mid-run pulls don't surprise the player |
-| **`sim/*.ts`** | Encounter-level offline simulator. `sim/types.ts`, `sim/skills.ts`, `sim/encounter.ts` (lookahead planner + pHit/pCatch resolver), `sim/endless.ts`, `sim/challenge.ts`, `sim/aggregate.ts` (percentiles, diff). Run via `tsx scripts/simulate.ts` |
+| **`sim/*.ts`** | Encounter-level offline simulator. `sim/types.ts`, `sim/skills.ts`, `sim/encounter.ts` (lookahead planner + pHit/pCatch resolver), `sim/endless.ts`, `sim/challenge.ts`, `sim/aggregate.ts` (percentiles, diff), `sim/rate.ts` (`rateChallenge` → measured 1..5 rating). Run via `tsx scripts/simulate.ts` / `npm run challenges` |
 
 iOS native plugins live in `ios/App/CapApp-SPM/Sources/CapApp-SPM/`:
 `StoreKitPlugin.swift`, `GameCenterPlugin.swift`, `CloudKitPlugin.swift`.
