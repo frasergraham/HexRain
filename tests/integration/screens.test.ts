@@ -91,6 +91,14 @@ async function bootGame(opts: { unlocked?: boolean } = {}): Promise<{
   };
 }
 
+// Challenge select opens on the Daily tab; the roster, My / Installed
+// and Community sections live under Packs.
+function openPacks(overlay: HTMLElement): void {
+  clickAction(overlay, "challenges");
+  overlay.querySelector<HTMLElement>('[data-action="cs-tab"][data-tab="packs"]')!
+    .dispatchEvent(new Event("click", { bubbles: true }));
+}
+
 function clickAction(overlay: HTMLElement, action: string): boolean {
   const btn = overlay.querySelector<HTMLElement>(`[data-action="${action}"]`);
   if (!btn) return false;
@@ -118,12 +126,57 @@ describe("DOM smoke per screen", () => {
     const { overlay, internals } = await bootGame();
     expect(clickAction(overlay, "challenges")).toBe(true);
     expect(internals.state).toBe("challengeSelect");
-    expect(overlay.innerHTML).toMatch(/Official Challenges|Block 1/);
+    // Lands on the daily, with today's PLAY ready.
+    expect(overlay.querySelector('[data-action="cs-tab"][data-tab="daily"]')!.classList.contains("on")).toBe(true);
+    expect(overlay.querySelector('[data-action="daily-play"]')).toBeTruthy();
+  });
+
+  it("Packs tab shelves all six packs and remembers the tab", async () => {
+    const { overlay } = await bootGame();
+    openPacks(overlay);
+    expect(overlay.querySelectorAll('[data-action="pack-select"]')).toHaveLength(6);
+    expect(overlay.innerHTML).toContain("First Steps");
+    expect(localStorage.getItem("hexrain.challengeSelect.tab.v1")).toBe("packs");
+    // A locked pack shows its gate, not its cards.
+    overlay.querySelector<HTMLElement>('[data-action="pack-select"][data-pack="2"]')!
+      .dispatchEvent(new Event("click", { bubbles: true }));
+    expect(overlay.querySelector('[data-challenge-id="2-1"]')).toBeNull();
+    expect(overlay.innerHTML).toContain("Complete 3 challenges in First Steps");
+  });
+
+  it("daily PLAY opens the intro and GO starts today's run", async () => {
+    const { overlay, internals } = await bootGame();
+    clickAction(overlay, "challenges");
+    expect(clickAction(overlay, "daily-play")).toBe(true);
+    expect(internals.state).toBe("challengeIntro");
+    expect(overlay.innerHTML).toContain("DAILY");
+    clickAction(overlay, "challenge-go");
+    expect(internals.state).toBe("playing");
+    expect((internals as unknown as { activeChallenge: { id: string } }).activeChallenge.id).toMatch(/^daily:\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("a daily run banks to the daily store and leaves roster progress alone", async () => {
+    const { overlay, internals } = await bootGame();
+    clickAction(overlay, "challenges");
+    clickAction(overlay, "daily-play");
+    clickAction(overlay, "challenge-go");
+    const g = internals as unknown as { score: number; completeChallenge(): void; endChallengeRun(): void; activeChallenge: { id: string } };
+    const day = g.activeChallenge.id.slice("daily:".length);
+    g.score = 42;
+    g.endChallengeRun();
+    g.completeChallenge();
+    const daily = JSON.parse(localStorage.getItem("hexrain.daily.v1")!);
+    expect(daily.days[day]).toMatchObject({ best: 62, attempts: 2, completed: true, bestPct: 100 });
+    expect(internals.state).toBe("challengeComplete");
+    expect(overlay.innerHTML).toContain("DAILY");
+    const roster = JSON.parse(localStorage.getItem("hexrain.challenges.v1") ?? "{}");
+    expect(roster.completed ?? []).toEqual([]);
+    expect(Object.keys(roster.best ?? {})).toEqual([]);
   });
 
   it("clicking a challenge card opens the intro screen", async () => {
     const { overlay, internals } = await bootGame();
-    clickAction(overlay, "challenges");
+    openPacks(overlay);
     const card = overlay.querySelector<HTMLElement>('[data-challenge-id="1-1"]');
     expect(card).toBeTruthy();
     card!.dispatchEvent(new Event("click", { bubbles: true }));
@@ -133,7 +186,7 @@ describe("DOM smoke per screen", () => {
 
   it("GO from intro starts the run", async () => {
     const { overlay, internals } = await bootGame();
-    clickAction(overlay, "challenges");
+    openPacks(overlay);
     overlay.querySelector<HTMLElement>('[data-challenge-id="1-1"]')!
       .dispatchEvent(new Event("click", { bubbles: true }));
     clickAction(overlay, "challenge-go");
@@ -240,7 +293,7 @@ describe("DOM smoke per screen", () => {
       sourceCustomId: "src",
     }];
     internals.communityLoaded = true;
-    clickAction(overlay, "challenges");
+    openPacks(overlay);
     // Expand community section if collapsed.
     const reportBtn = overlay.querySelector<HTMLElement>('[data-action="community-report"]');
     if (reportBtn) {
@@ -273,7 +326,7 @@ describe("DOM smoke per screen", () => {
       sourceCustomId: "src",
     }];
     internals.communityLoaded = true;
-    clickAction(overlay, "challenges");
+    openPacks(overlay);
     const lbBtn = overlay.querySelector<HTMLElement>('[data-action="community-leaderboard"]');
     if (lbBtn) {
       lbBtn.dispatchEvent(new Event("click", { bubbles: true }));
@@ -283,11 +336,11 @@ describe("DOM smoke per screen", () => {
 
   it("collapsing a challenge select section toggles state", async () => {
     const { overlay } = await bootGame();
-    clickAction(overlay, "challenges");
-    const officialToggle = overlay.querySelector<HTMLElement>('[data-action="toggle-collapse"][data-section="official"]');
-    expect(officialToggle).toBeTruthy();
-    officialToggle!.dispatchEvent(new Event("click", { bubbles: true }));
-    expect(localStorage.getItem("hexrain.challengeSelect.officialCollapsed.v1")).toBe("1");
+    openPacks(overlay);
+    const toggle = overlay.querySelector<HTMLElement>('[data-action="toggle-collapse"][data-section="community"]');
+    expect(toggle).toBeTruthy();
+    toggle!.dispatchEvent(new Event("click", { bubbles: true }));
+    expect(localStorage.getItem("hexrain.challengeSelect.communityCollapsed.v1")).toBe("1");
   });
 
   it("BACK from challenge select returns to menu", async () => {

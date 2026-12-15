@@ -32,6 +32,15 @@ export const STORAGE_KEYS = {
   // unlockedBlocks, purchasedUnlock (challenges.ts).
   challengeProgress: "hexrain.challenges.v1",
 
+  // Daily challenge results, keyed by day: best, %, stars, attempts
+  // (daily.ts). Separate from challengeProgress on purpose — a daily
+  // never touches roster bests or the 3-of-5 unlock gates.
+  dailyProgress: "hexrain.daily.v1",
+
+  // Challenge select: which tab (daily / packs) and which pack is open.
+  challengeSelectTab: "hexrain.challengeSelect.tab.v1",
+  challengeSelectPack: "hexrain.challengeSelect.pack.v1",
+
   // Player-authored custom challenges (customChallenges.ts).
   customChallenges: "hexrain.customChallenges.v1",
 

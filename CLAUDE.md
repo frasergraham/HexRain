@@ -62,6 +62,7 @@ top-of-leaderboard data; recalibrate when telemetry changes.
 | `wavePresets.ts` | Editor preset library (calm rain, scripted, etc.) |
 | `wavePreview.ts` | Renders the small wave-preview canvas in the editor |
 | `challenges.ts` | Roster of 30 hand-authored challenges, `ChallengeProgress` persistence, star thresholds |
+| `daily.ts` | Daily challenge: day arithmetic, date-keyed generator (`dailyChallenge(day)`), availability (`dailyLock`), `DailyProgress` persistence + streak |
 | `customChallenges.ts` | Player-authored challenge store, publish/install metadata, validators |
 | `storeKit.ts` | iOS StoreKit 2 bridge for the "Unlock All Challenges" IAP |
 | `gameCenter.ts` | iOS Game Center bridge: auth, leaderboards, achievements, display name |
@@ -224,9 +225,43 @@ Score-gated extras for normal cluster spawns:
 
 ## Challenge mode
 
-Three layers: roster (hand-authored, locked behind a 3-of-5 unlock
-gate), custom (player-authored, locally stored), community
-(player-published, hosted in iCloud).
+The challenge select screen (`ui/screens/challengeSelect.ts`) has two
+tabs: **Daily challenge** and **Challenge packs**. Packs holds the
+roster (hand-authored, locked behind a 3-of-5 unlock gate) plus custom
+(player-authored, locally stored) and community (player-published,
+hosted in iCloud) challenges. The tab and the open pack persist in
+`hexrain.challengeSelect.tab.v1` / `.pack.v1`.
+
+### Daily (`src/daily.ts`)
+
+One generated challenge per calendar day, the same for everyone, run
+through the normal `startChallenge()` pipeline as a synthetic
+`ChallengeDef` with id `daily:YYYY-MM-DD`.
+
+- **A day is a pure function of its date.** No feed, no network. The
+  generator is therefore content: `GEN_RULES` is a dated history —
+  retune by appending an entry that takes effect from a future day,
+  never by editing one. `tests/daily.test.ts` snapshots shipped days;
+  if that snapshot fails, do not update it.
+- **The week climbs**: difficulty Mon→Sun is `1,2,2,3,3,4,5`, with
+  `8 + 2×difficulty` waves. Spawn order is seeded by the id (same
+  per-wave `hashSeed` as the roster); physics outcomes still vary.
+- **Day boundary is local midnight** (`todayLocal`). Day strings are
+  names, and arithmetic on them is UTC so DST can't skip one.
+- **Availability** (`dailyLock`): today + the previous 6 days are free
+  (`DAILY_FREE_WINDOW`); older days need `purchasedUnlock` (or debug),
+  except a day already played, which stays open. Nothing exists before
+  `DAILY_EPOCH`.
+- **Progress** lives in its own key, `hexrain.daily.v1`
+  (`{ days: { [day]: { best, bestPct, stars, attempts, completed } } }`).
+  It never touches `hexrain.challenges.v1`, block unlocks or block
+  achievements. Not yet mirrored to the CloudKit `Progress` record.
+- **Leaderboard**: the generic `Score` record, key `daily:<day>`,
+  version = the generator rule's `version`. Shown on the intro screen.
+
+A **pack is a roster block** under a shelf name (`PACK_NAMES` in
+`challenges.ts`). Ids (`B-I`), the progress key and the unlock rule are
+unchanged, so pack names are copy and can be edited freely.
 
 ### Roster (`src/challenges.ts`)
 

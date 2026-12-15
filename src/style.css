@@ -4164,3 +4164,533 @@ body:not(.in-play) #touchbar {
   -webkit-tap-highlight-color: transparent;
 }
 
+
+/* ==================================================================
+   Challenge select: Daily / Packs.
+
+   Flat chrome in the Hex Walls / Hex Maze family: a panel is one shade
+   off the ground, edges are hairlines, radius is 10px, and nothing
+   glows — glow belongs to the canvas. Colours are named by ROLE and
+   scoped to this screen, so a later whole-app restyle is a matter of
+   lifting this block to :root rather than hunting literals.
+   ================================================================== */
+.cs {
+  --ground: #12141f;
+  --panel: #1a1e2e;
+  --panel-raised: #212740;
+  --line: #2c3350;
+  --ink: #e8ecf3;
+  --muted: #8c97b4;
+  --btn-strong-bg: #2c4a7c;
+  --btn-strong-border: #3e6099;
+  --start-bg: #3f5c99;
+  --start-border: #7d9bd6;
+  --pip-on: #5b8def;
+  --done: #3fb98c;
+  --tried: #f2b53b;
+  --unpainted: #2b3250;
+  --unpainted-edge: #4a5480;
+  --radius: 10px;
+  gap: 12px;
+  color: var(--ink);
+  font-feature-settings: "tnum" 1;
+}
+
+.cs .cs-label {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* --- mode switch ------------------------------------------------- */
+.cs-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  flex: none;
+}
+
+.cs-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px;
+  font-family: inherit;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.cs-tab.on {
+  color: var(--ink);
+  background: var(--btn-strong-bg);
+  border-color: var(--btn-strong-border);
+}
+
+.cs-tab-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.cs-tab-sub {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+/* --- day strip --------------------------------------------------- */
+.cs-strip {
+  flex: none;
+  min-width: 0;
+  margin: 0 -4px;
+}
+
+.cs-strip-rail {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding: 2px 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cs-strip-rail::-webkit-scrollbar,
+.cs-shelf::-webkit-scrollbar {
+  display: none;
+}
+
+.cs-tile {
+  flex: none;
+  width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 2px 4px;
+  font-family: inherit;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  opacity: 0.72;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+
+.cs-tile.selected {
+  opacity: 1;
+  color: var(--ink);
+  background: var(--panel-raised);
+  border-color: var(--line);
+}
+
+.cs-tile.locked {
+  opacity: 0.4;
+}
+
+.cs-tile.locked.selected {
+  opacity: 0.8;
+}
+
+.cs-tile-wd {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.cs-tile-dom {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cs-tile.today .cs-tile-dom {
+  color: var(--pip-on);
+}
+
+/* A pointy-top hex, drawn twice: the outer shape is the edge, the
+   inner one the fill, so an unplayed day reads as an empty cell. */
+.cs-tile-hex,
+.cs-lock-hex {
+  width: 24px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  background: var(--unpainted-edge);
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+}
+
+.cs-tile-hex > span {
+  width: 20px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #0d0f1c;
+  background: var(--unpainted);
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+}
+
+.cs-tile.done .cs-tile-hex,
+.cs-tile.done .cs-tile-hex > span {
+  background: var(--done);
+}
+
+.cs-tile.tried .cs-tile-hex {
+  background: var(--tried);
+}
+
+.cs-tile.locked .cs-tile-hex {
+  background: var(--line);
+}
+
+.cs-tile.locked .cs-tile-hex > span {
+  background: var(--ground);
+}
+
+/* --- the day ----------------------------------------------------- */
+.cs-day {
+  flex: none;
+  align-self: center;
+  width: 100%;
+  max-width: 480px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 14px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.cs-daybar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cs-daybar-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.cs-day-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.cs-day-date {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.cs-nav {
+  width: 36px;
+  height: 34px;
+  font-family: inherit;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--ink);
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cs-nav:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.cs-day-name {
+  margin: 6px 0 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+
+.cs-rating {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cs-pips {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.cs-pip {
+  width: 12px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.cs-pip.on {
+  background: var(--pip-on);
+}
+
+.cs-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.cs-stats {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ground);
+}
+
+.cs-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 4px;
+}
+
+.cs-stat + .cs-stat {
+  border-left: 1px solid var(--line);
+}
+
+.cs-stat-v {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.cs-star {
+  color: var(--line);
+}
+
+.cs-star.on {
+  color: var(--tried);
+}
+
+.cs-play {
+  min-width: 200px;
+  margin-top: 4px;
+  padding: 14px 28px;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #fff;
+  background: var(--start-bg);
+  border: 1px solid var(--start-border);
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms ease;
+}
+
+.cs-play:hover,
+.cs-play:active {
+  background: #4a6bb0;
+}
+
+.cs-play.quiet {
+  font-size: 13px;
+  padding: 10px 20px;
+  color: var(--ink);
+  background: var(--btn-strong-bg);
+  border-color: var(--btn-strong-border);
+}
+
+.cs-locked {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.cs-locked p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.cs-streak {
+  font-size: 12px;
+  color: var(--done);
+}
+
+.cs-foot {
+  flex: none;
+  align-self: center;
+  max-width: 34ch;
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* --- pack shelf -------------------------------------------------- */
+.cs-shelf {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -4px;
+  padding: 2px 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cs-pack {
+  flex: none;
+  width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  font-family: inherit;
+  text-align: left;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cs-pack.selected {
+  background: var(--panel-raised);
+  border-color: var(--start-border);
+}
+
+.cs-pack.locked {
+  color: var(--muted);
+}
+
+.cs-pack-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cs-pack-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.cs-pack-band {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.cs-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.cs-dot {
+  width: 15px;
+  height: 17px;
+  background: var(--unpainted);
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+}
+
+.cs-dot.tried {
+  background: var(--tried);
+}
+
+.cs-dot.done {
+  background: var(--done);
+}
+
+.cs-pack.locked .cs-dot {
+  background: var(--line);
+}
+
+.cs-pack-count {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.cs-pack.complete .cs-pack-count {
+  color: var(--done);
+}
+
+/* --- the open pack: existing card markup, flattened --------------- */
+.cs .challenge-block {
+  flex: none;
+  background: var(--panel);
+  border-color: var(--line);
+  border-radius: var(--radius);
+}
+
+.cs .challenge-block-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cs-pack-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.cs-pack-sub {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--muted);
+}
+
+.cs .challenge-card {
+  background: var(--ground);
+  border-color: var(--line);
+}
+
+.cs .challenge-card:hover,
+.cs .challenge-card:active {
+  background: var(--panel-raised);
+  border-color: var(--start-border);
+}
+
+.cs .challenge-card.completed {
+  border-color: var(--done);
+}
+
+.cs .challenge-card-new {
+  box-shadow: none;
+}
+
+.cs-lock-hex {
+  width: 40px;
+  height: 45px;
+  background: var(--line);
+}
+
+.cs .iap-banner,
+.cs .challenge-official {
+  flex: none;
+}

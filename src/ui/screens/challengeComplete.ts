@@ -6,6 +6,7 @@
 // pops the moment the fill crosses its tier threshold.
 
 import { escapeHtml } from "../escape";
+import { packName } from "../../challenges";
 import type { Screen } from "../Screen";
 
 export interface ChallengeCompleteProps {
@@ -54,7 +55,7 @@ export const ChallengeComplete: Screen<ChallengeCompleteProps> = {
       .join("");
     const unlockBanner = newlyUnlocked.length > 0
       ? newlyUnlocked.map((b) =>
-          `<p class="challenge-unlock-banner">Block ${b} Unlocked</p>`,
+          `<p class="challenge-unlock-banner">${escapeHtml(packName(b))} Unlocked</p>`,
         ).join("")
       : "";
     return `

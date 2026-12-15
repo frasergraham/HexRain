@@ -1,5 +1,5 @@
 import { Bodies, Body, Composite, Engine, Events, type IEventCollision } from "matter-js";
-import { trackChallengeStart, trackPlayEnd, trackPlayStart } from "./analytics";
+import { trackChallengeStart, trackDailyStart, trackPlayEnd, trackPlayStart } from "./analytics";
 import { blobPalette, COIN_SHAPE, FallingCluster, hintPalette, kindLabel, pickShape } from "./cluster";
 import { ClusterPool } from "./clusterPool";
 import { DebrisHex } from "./debris";
@@ -49,6 +49,7 @@ import {
   challengeById,
   computeStarThresholds,
   loadChallengeProgress,
+  type ChallengeProgress,
   saveChallengeBest,
   saveChallengeCompletion,
   setPurchasedUnlock,
@@ -115,6 +116,21 @@ import { getUserRecordName, isCloudKitAvailable } from "./cloudKit";
 import { shareChallenge } from "./share";
 import { hashSeed, mulberry32, type Random } from "./rng";
 import { loadBool, loadJson, loadString, removeKey, saveBool, saveJson, saveString } from "./storage";
+import {
+  dailyChallenge,
+  dailyLock,
+  dailyRecord,
+  dailyStarThresholds,
+  dailyVersion,
+  dayOfDailyId,
+  formatDayShort,
+  isDailyChallenge,
+  isDay,
+  loadDailyProgress,
+  saveDailyRun,
+  todayLocal,
+  DAILY_EPOCH,
+} from "./daily";
 import { STORAGE_KEYS } from "./storageKeys";
 import { computeWaveParams, lateGameSpeedMul } from "./spawn";
 import {
@@ -456,6 +472,9 @@ export class Game {
   // takes over the spawning, walls, and progression.
   private gameMode: GameMode = "endless";
   private activeChallenge: ChallengeDef | null = null;
+  // Daily tab: the day being looked at. null = today, so a session
+  // left open across midnight lands on the new day on its own.
+  private selectedDay: string | null = null;
   private challengeWaveIdx = 0;
   private challengeWaveTimer = 0;
   private challengeSlotTimer = 0;
@@ -1073,6 +1092,48 @@ export class Game {
       if (iapRestoreBtn) {
         playSfx("click");
         void this.handleIapRestore(iapRestoreBtn);
+        return;
+      }
+      // Challenge select: Daily / Packs switch.
+      const csTabBtn = target?.closest('button[data-action="cs-tab"]') as HTMLButtonElement | null;
+      if (csTabBtn) {
+        playSfx("click");
+        saveString(STORAGE_KEYS.challengeSelectTab, csTabBtn.dataset.tab === "packs" ? "packs" : "daily");
+        this.overlay.scrollTop = 0;
+        if (this.state === "challengeSelect") this.renderChallengeSelect();
+        return;
+      }
+      // Daily: pick a day from the strip or the ‹ › buttons.
+      const dailySelectBtn = target?.closest('button[data-action="daily-select"]') as HTMLButtonElement | null;
+      if (dailySelectBtn) {
+        const day = dailySelectBtn.dataset.day;
+        if (!isDay(day) || day < DAILY_EPOCH || day > todayLocal()) return;
+        playSfx("click");
+        this.selectedDay = day;
+        if (this.state === "challengeSelect") this.renderChallengeSelect();
+        return;
+      }
+      // Daily: PLAY. Re-checks the lock so a stale button can't open
+      // an archive day.
+      const dailyPlayBtn = target?.closest('button[data-action="daily-play"]') as HTMLButtonElement | null;
+      if (dailyPlayBtn) {
+        const day = dailyPlayBtn.dataset.day;
+        if (!isDay(day)) return;
+        const played = dailyRecord(loadDailyProgress(), day).attempts > 0;
+        if (dailyLock(day, todayLocal(), this.isDailyArchiveOpen(), played) !== "open") return;
+        playSfx("click");
+        this.selectedDay = day;
+        this.openChallengeIntro(dailyChallenge(day));
+        return;
+      }
+      // Packs: pick a pack from the shelf.
+      const packSelectBtn = target?.closest('button[data-action="pack-select"]') as HTMLButtonElement | null;
+      if (packSelectBtn) {
+        const n = Number(packSelectBtn.dataset.pack);
+        if (!Number.isInteger(n) || n < 1) return;
+        playSfx("click");
+        saveString(STORAGE_KEYS.challengeSelectPack, String(n));
+        if (this.state === "challengeSelect") this.renderChallengeSelect();
         return;
       }
       // Challenge card pick.
@@ -4223,7 +4284,19 @@ export class Game {
     // etc. Replacing innerHTML otherwise snaps the user back to the
     // top mid-scroll. Browser clamps to max-scroll if content shrank.
     const scrollY = this.overlay.scrollTop;
+    const today = todayLocal();
+    const selectedDay =
+      this.selectedDay && this.selectedDay >= DAILY_EPOCH && this.selectedDay <= today
+        ? this.selectedDay
+        : today;
+    const tab = loadString(STORAGE_KEYS.challengeSelectTab, "daily") === "packs" ? "packs" : "daily";
     this.overlay.innerHTML = renderChallengeSelectView({
+      tab,
+      today,
+      selectedDay,
+      dailyProgress: loadDailyProgress(),
+      archiveOpen: this.isDailyArchiveOpen(),
+      selectedPack: this.selectedPackNumber(progress),
       progress,
       challenges: getEffectiveChallenges(),
       updatedIds: getOverriddenUnseenIds(),
@@ -4254,9 +4327,34 @@ export class Game {
       reportSheetHtml: this.renderReportSheetHtml(),
     });
     this.overlay.scrollTop = scrollY;
-    if (isCommunityReadable() && !this.communityLoaded && !this.communityLoading) {
+    // The strip and the shelf scroll sideways; a re-render rebuilds
+    // them at scrollLeft 0, so put the selected tile back in view.
+    const picked = this.overlay.querySelector<HTMLElement>(".cs-tile.selected, .cs-pack.selected");
+    const rail = picked?.parentElement;
+    if (picked && rail) {
+      rail.scrollLeft = picked.offsetLeft - (rail.clientWidth - picked.offsetWidth) / 2;
+    }
+    // Community lives under the Packs tab; don't fetch it for a
+    // player who only came for the daily.
+    if (tab === "packs" && isCommunityReadable() && !this.communityLoaded && !this.communityLoading) {
       void this.refreshCommunity();
     }
+  }
+
+  // Days older than the free window open with the unlock-all purchase
+  // (or debug), the same switch that opens every pack.
+  private isDailyArchiveOpen(): boolean {
+    return loadChallengeProgress().purchasedUnlock || this.debugEnabled;
+  }
+
+  // Which pack the Packs tab shows. The player's last pick if it is
+  // still valid; otherwise the furthest unlocked pack, which is where
+  // somebody returning to the game left off.
+  private selectedPackNumber(progress: ChallengeProgress): number {
+    const count = Math.max(...CHALLENGES.map((c) => c.block));
+    const saved = Number(loadString(STORAGE_KEYS.challengeSelectPack, ""));
+    if (Number.isInteger(saved) && saved >= 1 && saved <= count) return saved;
+    return Math.max(1, ...progress.unlockedBlocks.filter((b) => b <= count));
   }
 
   // ----- Community challenges -------------------------------------------
@@ -4630,6 +4728,12 @@ export class Game {
   // fetches the top-N from CloudKit, then asks the intro renderer to
   // refresh.
   private resolveChallengeLeaderboardKey(def: ChallengeDef): { key: string; version: number } | null {
+    // Daily: one board per day. The id already is `daily:<day>`, and
+    // the version is the generator's, so a retuned generator starts a
+    // clean board instead of mixing scores from two different rains.
+    if (isDailyChallenge(def)) {
+      return { key: def.id, version: dailyVersion(dayOfDailyId(def.id)) };
+    }
     if (isCustomChallenge(def)) {
       const custom = getCustomChallenge(def.id);
       if (!custom) return null;
@@ -4754,9 +4858,10 @@ export class Game {
     const isInstalledCommunity = !!customRecord?.installedFrom;
     const isOwnPublished = !!customRecord?.publishedRecordName && !customRecord?.installedFrom;
     const isOwnDraft = isOwnPublished && customRecord ? this.hasUnpublishedDraft(customRecord) : false;
+    const isDaily = isDailyChallenge(def);
     const idLabel = isCustom
       ? (isInstalledCommunity ? "COMMUNITY" : isOwnDraft ? "DRAFT" : isOwnPublished ? "PUBLISHED" : "CUSTOM")
-      : def.id;
+      : isDaily ? `DAILY · ${formatDayShort(dayOfDailyId(def.id))}` : def.id;
     let byline: string | undefined;
     if (isInstalledCommunity && customRecord?.installedAuthorName) {
       byline = `by ${customRecord.installedAuthorName}`;
@@ -4771,6 +4876,10 @@ export class Game {
     if (isCustom && customRecord) {
       best = customRecord.best;
       stars = customRecord.starsEarned;
+    } else if (isDaily) {
+      const rec = dailyRecord(loadDailyProgress(), dayOfDailyId(def.id));
+      best = rec.best;
+      stars = rec.stars as 0 | 1 | 2 | 3;
     } else if (!isCustom) {
       const progress = loadChallengeProgress();
       best = progress.best[def.id] ?? 0;
@@ -4850,12 +4959,16 @@ export class Game {
     const isCustom = isCustomChallenge(def);
     const customRecord = isCustom ? getCustomChallenge(def.id) : undefined;
     const progress = loadChallengeProgress();
-    const best = isCustom ? (customRecord?.best ?? 0) : (progress.best[def.id] ?? 0);
+    const isDaily = isDailyChallenge(def);
+    const day = isDaily ? dayOfDailyId(def.id) : "";
+    const best = isCustom
+      ? (customRecord?.best ?? 0)
+      : isDaily ? dailyRecord(loadDailyProgress(), day).best : (progress.best[def.id] ?? 0);
     const thresholds = isCustom && customRecord
       ? customRecord.stars
-      : (getOverrideStars(def.id) ?? computeStarThresholds(def));
+      : isDaily ? dailyStarThresholds(day) : (getOverrideStars(def.id) ?? computeStarThresholds(def));
     const props = {
-      idLabel: isCustom ? "CUSTOM" : def.id,
+      idLabel: isCustom ? "CUSTOM" : isDaily ? `DAILY · ${formatDayShort(day)}` : def.id,
       name: def.name,
       score: this.score,
       best,
@@ -5082,13 +5195,16 @@ export class Game {
   private renderGameOver(): void {
     if (this.gameMode === "challenge" && this.activeChallenge) {
       const def = this.activeChallenge;
-      const best = loadChallengeProgress().best[def.id] ?? 0;
+      const isDaily = isDailyChallenge(def);
+      const best = isDaily
+        ? dailyRecord(loadDailyProgress(), dayOfDailyId(def.id)).best
+        : loadChallengeProgress().best[def.id] ?? 0;
       this.overlay.innerHTML = GameOver.render({
         mode: "challenge",
         score: this.score,
         best,
         challengeName: def.name,
-        challengeId: def.id,
+        challengeId: isDaily ? formatDayShort(dayOfDailyId(def.id)) : def.id,
         challengeProgress: this.progress,
       });
       this.overlay.classList.remove("hidden");
@@ -7136,7 +7252,8 @@ export class Game {
       ? String(opts.seed >>> 0)
       : def.id;
     this.beginChallengeWave();
-    trackChallengeStart(def.block);
+    if (isDailyChallenge(def)) trackDailyStart();
+    else trackChallengeStart(def.block);
     // First run on an overridden roster challenge clears its UPDATED
     // pill. Custom-challenge ids are filtered out by markBadgeSeen
     // (no-op when no override exists for the id).
@@ -7536,6 +7653,18 @@ export class Game {
       return;
     }
 
+    // Daily: banks into its own store (hexrain.daily.v1). Roster
+    // progress, unlock gates and block achievements are not involved.
+    if (isDailyChallenge(def)) {
+      saveDailyRun(dayOfDailyId(def.id), this.score, 1, true);
+      this.submitDailyScore(def, this.score, 1);
+      this.state = "challengeComplete";
+      this.setPauseButtonVisible(false);
+      stopMusic();
+      this.renderChallengeComplete([]);
+      return;
+    }
+
     const beforeUnlocked = new Set(loadChallengeProgress().unlockedBlocks);
     const thresholds = getOverrideStars(def.id) ?? computeStarThresholds(def);
     const stars = awardStars(this.score, thresholds);
@@ -7593,6 +7722,21 @@ export class Game {
     );
   }
 
+  // Push a daily score to CloudKit: one board per day, keyed by the
+  // daily id. Same max(thisRun, localBest) catch-up as the others.
+  private submitDailyScore(def: ChallengeDef, score: number, pct: number): void {
+    if (!isCloudKitAvailable()) return;
+    const day = dayOfDailyId(def.id);
+    const rec = dailyRecord(loadDailyProgress(), day);
+    void submitChallengeScore(
+      def.id,
+      dailyVersion(day),
+      getGameCenterDisplayName() ?? "Anonymous",
+      Math.max(score, rec.best),
+      Math.max(pct, rec.bestPct / 100),
+    );
+  }
+
   // Push a custom-challenge score to CloudKit. The same row is keyed
   // by either the source (`installedFrom`) or the author's own
   // publish (`publishedRecordName`) so authors playing their own
@@ -7627,6 +7771,11 @@ export class Game {
       saveCustomChallengeRun(def.id, this.score, this.progress, 0);
       const custom = getCustomChallenge(def.id);
       if (custom) this.submitCustomScore(custom, this.score, this.progress);
+      return;
+    }
+    if (isDailyChallenge(def)) {
+      saveDailyRun(dayOfDailyId(def.id), this.score, this.progress, false);
+      this.submitDailyScore(def, this.score, this.progress);
       return;
     }
     saveChallengeBest(def.id, this.score, this.progress);

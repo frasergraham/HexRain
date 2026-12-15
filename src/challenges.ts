@@ -620,6 +620,23 @@ function makeFinalLadder(id: string, n: number, startSpeed: number, endSpeed: nu
   return out.map((line, idx) => `${line}, seed=${hashSeed(`${id}:${idx}`)}`);
 }
 
+// Challenge packs. A pack IS a roster block: same `block` number, same
+// `B-I` challenge ids, same 3-of-5 unlock gate. The names below are
+// shelf copy only — every progress key is still keyed by challenge id,
+// so renaming a pack can never orphan a best score or a star.
+export const PACK_NAMES: readonly string[] = [
+  "First Steps",
+  "Climbing",
+  "Halfway There",
+  "Hex Veteran",
+  "Brink of Mastery",
+  "Hex Master",
+];
+
+export function packName(block: number): string {
+  return PACK_NAMES[block - 1] ?? `Pack ${block}`;
+}
+
 export function challengeById(id: string): ChallengeDef | undefined {
   return CHALLENGES.find((c) => c.id === id);
 }
