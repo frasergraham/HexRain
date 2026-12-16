@@ -55,6 +55,7 @@ npm run ios:sync
 ARCHIVE="$IOS/build/HexRain.xcarchive"
 EXPORT="$IOS/build/export"
 rm -rf "$ARCHIVE" "$EXPORT"
+mkdir -p "$IOS/build"
 
 echo "== archive"
 xcodebuild archive \
@@ -67,7 +68,7 @@ xcodebuild archive \
   -authenticationKeyPath "$APPLE_API_KEY" \
   -authenticationKeyID "$APP_STORE_API_KEY" \
   -authenticationKeyIssuerID "$APP_STORE_API_ISSUER" \
-  | grep -E "error:|ARCHIVE" || true
+  2>&1 | tee "$IOS/build/archive.log" | grep -E "error:|ARCHIVE" || true
 test -d "$ARCHIVE" || { echo "archive failed" >&2; exit 1; }
 
 echo "== export"
@@ -79,7 +80,7 @@ xcodebuild -exportArchive \
   -authenticationKeyPath "$APPLE_API_KEY" \
   -authenticationKeyID "$APP_STORE_API_KEY" \
   -authenticationKeyIssuerID "$APP_STORE_API_ISSUER" \
-  | grep -E "error:|EXPORT SUCCEEDED" || true
+  2>&1 | tee "$IOS/build/export.log" | grep -E "error:|EXPORT SUCCEEDED" || true
 IPA="$(find "$EXPORT" -name '*.ipa' | head -1)"
 test -n "$IPA" || { echo "export produced no ipa" >&2; exit 1; }
 echo "  $IPA"

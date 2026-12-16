@@ -29,6 +29,13 @@ three Hexwalls uses. `-- --no-upload` stops after the export;
 `-- --build N` sets `CURRENT_PROJECT_VERSION` first. Signing is
 automatic, driven by the API key.
 
+`ci-templates/testflight.yml.txt` is a GitHub Actions workflow that
+runs the same script on a macOS runner (copy it to
+`.github/workflows/testflight.yml` to turn it on): Actions → TestFlight
+→ Run workflow (any branch), or push a `testflight/<name>` tag. Secrets: `APP_STORE_CONNECT_P8` (the key's
+text), `APP_STORE_API_KEY`, `APP_STORE_API_ISSUER`. Build number
+defaults to `100 + run number`.
+
 Add `?debug=1` to the URL for **DEBUG buttons** on the menu that start a
 fresh run at 199 / 399 / 599. Runs started this way don't bank a high
 score. Debug also force-unlocks every challenge block + the editor + the
