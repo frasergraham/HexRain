@@ -121,7 +121,6 @@ import {
   dailyLock,
   dailyRecord,
   dailyStarThresholds,
-  dailyStreak,
   dailyVersion,
   dayOfDailyId,
   formatDayShort,
@@ -175,6 +174,9 @@ import { BlocksGuide } from "./ui/screens/blocksGuide";
 import { UnlockShop } from "./ui/screens/unlockShop";
 import { ChallengeIntro } from "./ui/screens/challengeIntro";
 import { ChallengeComplete } from "./ui/screens/challengeComplete";
+import { Menu } from "./ui/screens/menu";
+import { Achievements, HomeSettings, Learn, type HomeSheet } from "./ui/screens/homeSheets";
+import type { HomeTab } from "./ui/components/homeChrome";
 import { GameOver } from "./ui/screens/gameOver";
 import { LeaderboardSheet, type LeaderboardRow, type LeaderboardYouRow } from "./ui/screens/leaderboardSheet";
 import { ReportSheet } from "./ui/screens/reportSheet";
@@ -404,7 +406,9 @@ export class Game {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private overlay: HTMLElement;
-  private menuOverlayHtml: string = "";
+  // The sheet open over the home tabs, and where Learn to play is up to.
+  private homeSheet: HomeSheet | null = null;
+  private learnPage = 0;
   private touchbar: HTMLElement;
   private sliderHandle: SliderHandle | null = null;
   private scoreEl: HTMLElement;
@@ -760,10 +764,6 @@ export class Game {
     if (!ctx) throw new Error("Canvas 2D context unavailable");
     this.ctx = ctx;
     this.overlay = opts.overlay;
-    // Snapshot the menu's initial markup (set up in index.html) so
-    // renderMenu() can restore it after the overlay has been rewritten
-    // for paused / game-over screens.
-    this.menuOverlayHtml = this.overlay.innerHTML;
     this.touchbar = opts.touchbar;
     this.scoreEl = opts.scoreEl;
     this.bestEl = opts.bestEl;
@@ -916,10 +916,8 @@ export class Game {
     }
     if (movePadEl && moveKnobEl) {
       const sliderHandle = bindSlider(movePadEl, moveKnobEl, (value) => {
-        // While paused, ignore slider input entirely. The pad has
-        // pointer-events:none in its disabled state so new touches
-        // don't even fire — but if a touch was already in progress
-        // when pause started, we drop the values here.
+        // The slider is disabled while paused and sends no values, but a
+        // finger lifted then still reports its release.
         if (this.state === "paused") return;
         this.slideTarget = value;
         if (value !== null) {
@@ -1052,19 +1050,37 @@ export class Game {
         this.startOrRestart(startScore);
         return;
       }
-      // CHALLENGES menu button.
-      // Menu: DAILY CHALLENGE lands on today; CHALLENGE PACKS on the shelf.
-      const dailyMenuBtn = target?.closest('button[data-action="open-daily"]') as HTMLButtonElement | null;
-      if (dailyMenuBtn) {
+      // Home: the Endless / Daily / Packs switch.
+      const homeTabBtn = target?.closest('button[data-action="home-tab"]') as HTMLButtonElement | null;
+      if (homeTabBtn) {
         playSfx("click");
-        this.openDaily(todayLocal());
+        this.openHomeTab(homeTabBtn.dataset.tab as HomeTab);
         return;
       }
-      const challengesBtn = target?.closest('button[data-action="challenges"]') as HTMLButtonElement | null;
-      if (challengesBtn) {
+      // Home: Settings / Achievements / Learn to play sheets.
+      const sheetBtn = target?.closest<HTMLElement>(
+        'button[data-action="open-settings"], button[data-action="open-achievements"], button[data-action="open-learn"]',
+      );
+      if (sheetBtn) {
         playSfx("click");
-        saveString(STORAGE_KEYS.challengeSelectTab, "packs");
-        this.openChallengeSelect();
+        this.learnPage = 0;
+        this.showHomeSheet(sheetBtn.dataset.action!.slice("open-".length) as HomeSheet);
+        return;
+      }
+      const learnPageBtn = target?.closest('button[data-action="learn-page"]') as HTMLButtonElement | null;
+      if (learnPageBtn) {
+        playSfx("click");
+        this.learnPage = Number(learnPageBtn.dataset.page);
+        this.renderHomeSheet();
+        return;
+      }
+      // The backdrop closes the sheet too, but not a tap inside it.
+      if (
+        target?.closest('button[data-action="close-home-sheet"]') ||
+        target?.matches('.modal-backdrop[data-action="close-home-sheet"]')
+      ) {
+        playSfx("click");
+        this.showHomeSheet(null);
         return;
       }
       // Daily: share the result of the run just played.
@@ -1074,14 +1090,13 @@ export class Game {
         void this.shareDaily(dailyShareBtn);
         return;
       }
-      // CHALLENGE EDITOR menu button. Locked behind the unlock-all IAP;
-      // debug mode (?debug=1) unlocks it too so dev/testing doesn't need
-      // the IAP flag flipped in localStorage.
+      // CHALLENGE EDITOR, on the Packs tab. Locked behind the unlock-all
+      // IAP; debug mode (?debug=1) unlocks it too so dev/testing doesn't
+      // need the IAP flag flipped in localStorage.
       const editorBtn = target?.closest('button[data-action="challenge-editor"]') as HTMLButtonElement | null;
       if (editorBtn) {
         playSfx("click");
-        const progress = loadChallengeProgress();
-        if (progress.purchasedUnlock || this.debugEnabled || this.isEditorTempUnlocked()) {
+        if (this.isEditorUnlocked()) {
           this.openEditorHome();
         } else {
           this.openUnlockShop();
@@ -1114,15 +1129,6 @@ export class Game {
       if (iapRestoreBtn) {
         playSfx("click");
         void this.handleIapRestore(iapRestoreBtn);
-        return;
-      }
-      // Challenge select: Daily / Packs switch.
-      const csTabBtn = target?.closest('button[data-action="cs-tab"]') as HTMLButtonElement | null;
-      if (csTabBtn) {
-        playSfx("click");
-        saveString(STORAGE_KEYS.challengeSelectTab, csTabBtn.dataset.tab === "packs" ? "packs" : "daily");
-        this.overlay.scrollTop = 0;
-        if (this.state === "challengeSelect") this.renderChallengeSelect();
         return;
       }
       // Daily: pick a day from the strip or the ‹ › buttons.
@@ -1378,11 +1384,7 @@ export class Game {
             this.openChallengeSelect();
           }
         } else {
-          this.setGameMode("endless");
-          this.activeChallenge = null;
-          this.effectOverrides = null;
-          this.state = "menu";
-          this.renderMenu();
+          this.openHomeTab("endless");
         }
         return;
       }
@@ -2165,6 +2167,7 @@ export class Game {
     // menu without the player having to re-earn.
     void initGameCenter().then(() => {
       this.renderAchievementBadges();
+      if (this.homeSheet) this.renderHomeSheet();
     });
 
     // On iOS, tapping the BEST score opens the GameKit leaderboard, and
@@ -2312,7 +2315,7 @@ export class Game {
   private debugApplyMenu(): void {
     if (!this.debugEnabled) return;
     const playBtn = this.overlay.querySelector<HTMLButtonElement>(
-      'button.play-btn[data-action="play"]',
+      'button[data-action="play"]',
     );
     if (!playBtn) return;
     const wrap = document.createElement("label");
@@ -2554,6 +2557,7 @@ export class Game {
     this.resetRunState(initialScore);
     this.state = "playing";
     this.overlay.classList.add("hidden");
+    this.setHudVisible(true);
     this.setScoreVisible(true);
     this.setPauseButtonVisible(true);
     this.setSliderEnabled(true);
@@ -2583,27 +2587,105 @@ export class Game {
   }
 
   private renderMenu(): void {
-    // Restore the menu markup — paused / game-over screens overwrite
-    // this.overlay.innerHTML, so without this the QUIT-to-menu path
-    // would leave the PAUSED text on screen.
-    this.overlay.innerHTML = this.menuOverlayHtml;
+    this.overlay.innerHTML = Menu.render(this.homeNotes());
     this.overlay.classList.remove("hidden");
     this.debugApplyMenu();
     this.bindTitleTapToggle();
-    this.renderAchievementBadges();
     this.refreshDifficultyButtons();
     this.syncBestDisplays();
-    this.refreshAudioToggles();
-    this.refreshChallengeEditorLock();
     this.refreshLeaderboardMenuButton();
-    this.refreshDailyMenuButton();
-    // Score is always 0 on the menu — the BEST readout is the only
-    // useful number. Hide the score block until a run starts.
+    this.renderHomeSheet();
+    // The menu shows its own BEST, and the switch sits where the HUD is.
     this.setScoreVisible(false);
     this.setPauseButtonVisible(false);
-    this.setHudVisible(true);
+    this.setHudVisible(false);
     // Main menu — touchbar serves no purpose, hide it.
     this.setInPlay(false);
+  }
+
+  // ----- Home tabs and their sheets ------------------------------------
+
+  private openHomeTab(tab: HomeTab): void {
+    this.homeSheet = null;
+    this.setGameMode("endless");
+    this.activeChallenge = null;
+    this.effectOverrides = null;
+    if (tab === "endless") {
+      this.closeDailyLeaderboard();
+      this.reportSheet = null;
+      this.state = "menu";
+      this.renderMenu();
+      return;
+    }
+    // Coming to the daily from elsewhere means today, not the day that
+    // was last looked at.
+    if (tab === "daily" && this.currentHomeTab() !== "daily") this.selectedDay = null;
+    saveString(STORAGE_KEYS.challengeSelectTab, tab);
+    this.openChallengeSelect();
+  }
+
+  private currentHomeTab(): HomeTab {
+    if (this.state !== "challengeSelect") return "endless";
+    return loadString(STORAGE_KEYS.challengeSelectTab, "daily") === "packs" ? "packs" : "daily";
+  }
+
+  // The lines under Daily challenge and Challenge packs on the switch.
+  private homeNotes(): { dailyNote: string; packsNote: string } {
+    const rec = dailyRecord(loadDailyProgress(), todayLocal());
+    const done = loadChallengeProgress().completed;
+    const roster = getEffectiveChallenges();
+    return {
+      dailyNote: rec.completed
+        ? `${"★".repeat(rec.stars)}${"☆".repeat(3 - rec.stars)}`
+        : rec.attempts > 0 ? `${rec.bestPct}% today` : "New today",
+      packsNote: `${roster.filter((c) => done.includes(c.id)).length}/${roster.length} solved`,
+    };
+  }
+
+  // Update the notes in place, so a sheet open over the menu stays put.
+  private refreshHomeNotes(): void {
+    const { dailyNote, packsNote } = this.homeNotes();
+    const set = (tab: HomeTab, text: string) => {
+      const el = this.overlay.querySelector(`.cs-tab[data-tab="${tab}"] .cs-tab-sub`);
+      if (el) el.textContent = text;
+    };
+    set("daily", dailyNote);
+    set("packs", packsNote);
+  }
+
+  private showHomeSheet(sheet: HomeSheet | null): void {
+    this.homeSheet = sheet;
+    this.renderHomeSheet();
+  }
+
+  // Mounted inside the overlay so its delegated click listener catches
+  // taps in the sheet. Called after every home render, which wipes it.
+  private renderHomeSheet(): void {
+    const scroll = document.querySelector("#homeSheetHost .modal-sheet")?.scrollTop ?? 0;
+    document.getElementById("homeSheetHost")?.remove();
+    if (!this.homeSheet) return;
+    const host = document.createElement("div");
+    host.id = "homeSheetHost";
+    const earned = new Set(getEarnedAchievements().map((m) => m.id));
+    if (this.homeSheet === "settings") {
+      host.innerHTML = HomeSettings.render({
+        sfxOn: isSfxOn(),
+        musicOn: isMusicOn(),
+        earned: earned.size,
+        total: ACHIEVEMENT_LIST.length,
+      });
+    } else if (this.homeSheet === "achievements") {
+      host.innerHTML = Achievements.render({
+        rows: ACHIEVEMENT_LIST.map((m) => ({ ...m, earned: earned.has(m.id) })),
+      });
+    } else {
+      const props = { page: this.learnPage, touch: isTouchDevice() };
+      host.innerHTML = Learn.render(props);
+      Learn.bind?.(host, props);
+    }
+    this.overlay.appendChild(host);
+    const el = host.querySelector(".modal-sheet");
+    if (el && this.homeSheet === "achievements") el.scrollTop = scroll;
   }
 
   private setScoreVisible(visible: boolean): void {
@@ -2683,7 +2765,6 @@ export class Game {
     }
     if (this.state === "menu") {
       this.refreshDifficultyButtons();
-      this.refreshChallengeEditorLock();
     }
   }
 
@@ -2699,18 +2780,8 @@ export class Game {
     btn.hidden = !isGameCenterAvailable();
   }
 
-  // Mirror the locked/unlocked state of the IAP onto the menu's
-  // CHALLENGE EDITOR button. Locked → adds a lock-icon prefix and a
-  // `.locked` class; unlocked → plain label. Click handler routes to
-  // the unlock shop when locked, the editor otherwise.
-  private refreshChallengeEditorLock(): void {
-    const btn = this.overlay.querySelector<HTMLButtonElement>('button[data-action="challenge-editor"]');
-    if (!btn) return;
-    const unlocked = loadChallengeProgress().purchasedUnlock || this.debugEnabled || this.isEditorTempUnlocked();
-    btn.classList.toggle("locked", !unlocked);
-    btn.innerHTML = unlocked
-      ? "CHALLENGE EDITOR"
-      : '<span class="play-btn-lock" aria-hidden="true">🔒</span> CHALLENGE EDITOR';
+  private isEditorUnlocked(): boolean {
+    return loadChallengeProgress().purchasedUnlock || this.debugEnabled || this.isEditorTempUnlocked();
   }
 
   // Briefly replace the button label with a status string, then revert.
@@ -2753,7 +2824,10 @@ export class Game {
     }
   }
 
+  private blocksReturnTab: HomeTab = "endless";
+
   private openBlocksGuide(): void {
+    this.blocksReturnTab = this.currentHomeTab();
     this.state = "blocksGuide";
     this.setScoreVisible(false);
     this.setPauseButtonVisible(false);
@@ -2763,9 +2837,11 @@ export class Game {
     this.overlay.classList.remove("hidden");
   }
 
+  // Back to the Learn to play page it was opened from.
   private closeBlocksGuide(): void {
-    this.state = "menu";
-    this.renderMenu();
+    const sheet = this.homeSheet;
+    this.openHomeTab(this.blocksReturnTab);
+    this.showHomeSheet(sheet);
   }
 
   private renderBlocksGuide(): void {
@@ -2796,8 +2872,7 @@ export class Game {
     this.editorDialog = null;
     this.editorDialogWaveIdx = null;
     this.setEditorActive(false);
-    this.state = "menu";
-    this.renderMenu();
+    this.openHomeTab("packs");
   }
 
   // Hide the play canvas + clear leftover physics bodies while the
@@ -4317,21 +4392,24 @@ export class Game {
     // even if installedFrom is somehow set (defense vs. own-install).
     const authoredCustoms = allCustoms.filter((c) => !c.installedFrom || !!c.publishedRecordName);
     const installedCustoms = allCustoms.filter((c) => !!c.installedFrom && !c.publishedRecordName);
-    const showMyChallenges =
-      progress.purchasedUnlock || this.debugEnabled || this.isEditorTempUnlocked();
+    const showMyChallenges = this.isEditorUnlocked();
     // Preserve scroll across re-renders triggered by section
     // collapse/expand, sort chip selection, async community refresh,
     // etc. Replacing innerHTML otherwise snaps the user back to the
     // top mid-scroll. Browser clamps to max-scroll if content shrank.
-    const scrollY = this.overlay.scrollTop;
+    const body = this.overlay.querySelector<HTMLElement>("[data-home-body]");
+    const shownTab = this.overlay.querySelector<HTMLElement>(".home")?.dataset.tab;
     const today = todayLocal();
     const selectedDay =
       this.selectedDay && this.selectedDay >= DAILY_EPOCH && this.selectedDay <= today
         ? this.selectedDay
         : today;
     const tab = loadString(STORAGE_KEYS.challengeSelectTab, "daily") === "packs" ? "packs" : "daily";
+    const scrollY = body && shownTab === tab ? body.scrollTop : 0;
     this.overlay.innerHTML = renderChallengeSelectView({
       tab,
+      ...this.homeNotes(),
+      editorUnlocked: showMyChallenges,
       today,
       selectedDay,
       dailyProgress: loadDailyProgress(),
@@ -4366,7 +4444,9 @@ export class Game {
       leaderboardSheetHtml: "",
       reportSheetHtml: this.renderReportSheetHtml(),
     });
-    this.overlay.scrollTop = scrollY;
+    const newBody = this.overlay.querySelector<HTMLElement>("[data-home-body]");
+    if (newBody) newBody.scrollTop = scrollY;
+    this.renderHomeSheet();
     if (this.dailyLeaderboard) this.renderDailyLeaderboard();
     // The strip and the shelf scroll sideways; a re-render rebuilds
     // them at scrollLeft 0, so put the selected tile back in view.
@@ -4397,28 +4477,11 @@ export class Game {
     this.editorDialog = null;
     this.setEditorActive(false);
     this.singleChallenge = null;
+    this.homeSheet = null;
     this.setGameMode("endless");
     this.activeChallenge = null;
     this.effectOverrides = null;
     this.openChallengeSelect();
-  }
-
-  // The line under DAILY CHALLENGE on the menu: what today is, and
-  // where the player stands on it.
-  private refreshDailyMenuButton(): void {
-    const el = this.overlay.querySelector<HTMLElement>("#menuDailyStatus");
-    if (!el) return;
-    const today = todayLocal();
-    const progress = loadDailyProgress();
-    const rec = dailyRecord(progress, today);
-    const streak = dailyStreak(progress, today);
-    const parts = [formatDayShort(today)];
-    if (rec.completed) parts.push(`${"★".repeat(rec.stars)}${"☆".repeat(3 - rec.stars)}`);
-    else if (rec.attempts > 0) parts.push(`${rec.bestPct}%`);
-    else parts.push("New");
-    if (streak > 1) parts.push(`${streak}-day streak`);
-    el.textContent = parts.join(" · ");
-    el.closest("button")?.classList.toggle("done", rec.completed);
   }
 
   private async shareDaily(btn: HTMLButtonElement): Promise<void> {
@@ -4452,7 +4515,7 @@ export class Game {
     if (this.selectedDay === this.lastSeenDay) this.selectedDay = null;
     this.lastSeenDay = today;
     if (this.state === "challengeSelect") this.renderChallengeSelect();
-    else if (this.state === "menu") this.refreshDailyMenuButton();
+    else if (this.state === "menu") this.refreshHomeNotes();
   }
 
   // Days older than the free window open with the unlock-all purchase
@@ -4519,10 +4582,11 @@ export class Game {
   // the menu's daily status line shows them too.
   refreshAfterCloudPull(): void {
     this.refreshChallengeSelectIfOpen();
-    if (this.state === "menu") this.refreshDailyMenuButton();
+    if (this.state === "menu") this.refreshHomeNotes();
   }
 
   async openSingleChallenge(recordName: string, origin: "menu" | "challengeSelect" = "menu"): Promise<void> {
+    this.homeSheet = null;
     this.singleChallenge = { recordName, challenge: null, error: null, origin };
     this.state = "communitySingle";
     this.setScoreVisible(false);
@@ -5159,9 +5223,7 @@ export class Game {
   }
 
   private setSliderEnabled(enabled: boolean): void {
-    const movePadEl = document.getElementById("movepad");
-    if (!movePadEl) return;
-    movePadEl.classList.toggle("disabled", !enabled);
+    this.sliderHandle?.setEnabled(enabled);
   }
 
   // Toggle a body-level `in-play` class so CSS can hide the bottom
@@ -5402,6 +5464,8 @@ export class Game {
         this.beginChallengeStart(this.activeChallenge);
         return;
       }
+      // Enter on an open sheet is for its buttons, not for PLAY.
+      if (this.homeSheet) return;
       if (this.state === "menu" || this.state === "gameover") {
         this.setGameMode("endless");
         this.activeChallenge = null;

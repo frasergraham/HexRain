@@ -445,6 +445,9 @@ export interface SliderHandle {
    *  finds its real x once the pad has a measured width, or to
    *  reset the knob to centre at the start of a fresh run. */
   refresh: (value?: number) => void;
+  /** Lock the knob (paused, counting back in) or release it. A finger
+   *  already on the pad when it is released can drag straight away. */
+  setEnabled: (enabled: boolean) => void;
 }
 
 export function bindSlider(
@@ -453,34 +456,16 @@ export function bindSlider(
   onSlide: SlideHandler,
 ): SliderHandle {
   let active = false;
+  let enabled = true;
   const KNOB_HALF = 24;
   const PAD_INSET = 8;
-  // Forgiving hit zone around the knob so a finger that lands a few px
-  // off still grabs it, but a tap further out is ignored entirely.
-  const HIT_TOLERANCE = 18;
 
-  // The slider is now relative-drag: tapping outside the knob does
-  // nothing, and dragging tracks the knob with a fixed grab offset so
-  // the knob doesn't jump under the finger on grab. We track the
-  // knob's current value here so we know where it is on each new tap.
+  // Relative drag: a finger anywhere on the pad moves the knob by as much
+  // as the finger moves, so the knob never jumps to the finger. The pad
+  // used to ignore a touch that landed off the knob until it was lifted,
+  // which read as the knob being stuck.
   let currentValue = 0;
-  let dragOffsetPx = 0;
-
-  const valueFromClientX = (clientX: number): number => {
-    const rect = pad.getBoundingClientRect();
-    const usable = rect.width - 2 * (PAD_INSET + KNOB_HALF);
-    if (usable <= 0) return 0;
-    const offset = clientX - (rect.left + PAD_INSET + KNOB_HALF);
-    const ratio = Math.max(0, Math.min(1, offset / usable));
-    return ratio * 2 - 1;
-  };
-
-  const knobCenterClientX = (value: number): number => {
-    const rect = pad.getBoundingClientRect();
-    const usable = rect.width - 2 * (PAD_INSET + KNOB_HALF);
-    const ratio = (value + 1) / 2;
-    return rect.left + PAD_INSET + KNOB_HALF + ratio * usable;
-  };
+  let lastClientX = 0;
 
   const positionKnob = (value: number): void => {
     // CSS resolves the knob's `left` from `--knob-ratio` against the
@@ -493,20 +478,21 @@ export function bindSlider(
     currentValue = value;
   };
 
-  const start = (clientX: number): boolean => {
-    const knobX = knobCenterClientX(currentValue);
-    if (Math.abs(clientX - knobX) > KNOB_HALF + HIT_TOLERANCE) {
-      // Tap landed off the knob — ignore. No callback, no visual move.
-      return false;
-    }
+  const start = (clientX: number): void => {
     active = true;
-    pad.classList.add("active");
-    dragOffsetPx = clientX - knobX;
-    return true;
+    lastClientX = clientX;
+    if (enabled) pad.classList.add("active");
   };
   const move = (clientX: number) => {
     if (!active) return;
-    const v = valueFromClientX(clientX - dragOffsetPx);
+    const dx = clientX - lastClientX;
+    lastClientX = clientX;
+    // Disabled (paused, or counting back in): keep following the finger
+    // so the drag picks up from where it is when the pad comes back.
+    if (!enabled) return;
+    const usable = pad.getBoundingClientRect().width - 2 * (PAD_INSET + KNOB_HALF);
+    if (usable <= 0) return;
+    const v = Math.max(-1, Math.min(1, currentValue + (dx / usable) * 2));
     positionKnob(v);
     onSlide(v);
   };
@@ -536,10 +522,13 @@ export function bindSlider(
   const onTouchEnd = (e: TouchEvent) => {
     if (!active) return;
     e.preventDefault();
-    if (e.targetTouches.length === 0) end();
+    const t = e.targetTouches[0];
+    // Another finger is still on the pad: carry on from that one.
+    if (t) lastClientX = t.clientX;
+    else end();
   };
   const onMouseDown = (e: MouseEvent) => {
-    if (!start(e.clientX)) return;
+    start(e.clientX);
     e.preventDefault();
   };
   const onMouseMove = (e: MouseEvent) => {
@@ -582,5 +571,10 @@ export function bindSlider(
     },
     refresh: (value?: number) =>
       positionKnob(typeof value === "number" ? value : currentValue),
+    setEnabled: (on: boolean) => {
+      enabled = on;
+      pad.classList.toggle("disabled", !on);
+      pad.classList.toggle("active", on && active);
+    },
   };
 }

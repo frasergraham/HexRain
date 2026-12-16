@@ -44,25 +44,7 @@ function buildDom(): {
         <canvas id="game"></canvas>
         <div id="controlsHint" hidden></div>
         <div id="canvasWheel"><div id="canvasKnob"></div></div>
-        <div id="overlay" class="overlay">
-          <h1>HEX RAIN</h1>
-          <div id="difficultyButtons">
-            <button data-difficulty="easy"></button>
-            <button data-difficulty="medium" aria-pressed="true"></button>
-            <button data-difficulty="hard"></button>
-            <button data-difficulty="hardcore"></button>
-          </div>
-          <button class="play-btn" data-action="play">PLAY</button>
-          <button data-action="open-daily"><span id="menuDailyStatus"></span></button>
-          <button data-action="challenges">CHALLENGE PACKS</button>
-          <button data-action="challenge-editor">EDITOR</button>
-          <button data-action="open-blocks">BLOCKS</button>
-          <button data-action="toggle-sfx"></button>
-          <button data-action="toggle-music"></button>
-          <button data-action="reset-hints"></button>
-          <div id="achievementBadges"></div>
-          <span id="achievementCount"></span>
-        </div>
+        <div id="overlay" class="overlay"></div>
         <div id="touchbar"></div>
       </main>
     </div>
@@ -108,12 +90,18 @@ async function bootGame(opts: { unlocked?: boolean } = {}): Promise<{
   };
 }
 
-// Challenge select opens on the Daily tab; the roster, My / Installed
-// and Community sections live under Packs.
-function openPacks(overlay: HTMLElement): void {
-  clickAction(overlay, "challenges");
-  overlay.querySelector<HTMLElement>('[data-action="cs-tab"][data-tab="packs"]')!
+// The switch at the top of the three home screens.
+function openTab(overlay: HTMLElement, tab: "endless" | "daily" | "packs"): void {
+  overlay.querySelector<HTMLElement>(`[data-action="home-tab"][data-tab="${tab}"]`)!
     .dispatchEvent(new Event("click", { bubbles: true }));
+}
+
+function currentTab(overlay: HTMLElement): string | undefined {
+  return overlay.querySelector<HTMLElement>(".cs-tab.on")?.dataset.tab;
+}
+
+function openPacks(overlay: HTMLElement): void {
+  openTab(overlay, "packs");
 }
 
 function clickAction(overlay: HTMLElement, action: string): boolean {
@@ -135,24 +123,31 @@ describe("DOM smoke per screen", () => {
     const { overlay } = await bootGame();
     expect(overlay.innerHTML).toContain("HEX RAIN");
     expect(overlay.querySelector('[data-action="play"]')).toBeTruthy();
-    expect(overlay.querySelector('[data-action="challenges"]')).toBeTruthy();
+    expect([...overlay.querySelectorAll<HTMLElement>(".cs-tab")].map((t) => t.dataset.tab))
+      .toEqual(["endless", "daily", "packs"]);
+    expect(currentTab(overlay)).toBe("endless");
+    // These live behind Settings and Learn to play now.
+    for (const a of ["toggle-sfx", "toggle-music", "reset-hints", "open-blocks"]) {
+      expect(overlay.querySelector(`[data-action="${a}"]`)).toBeNull();
+    }
+    expect(overlay.querySelector("#achievementBadges")).toBeNull();
     expect(overlay.querySelector('[data-difficulty="medium"]')).toBeTruthy();
   });
 
   it("DAILY CHALLENGE menu button opens today's daily", async () => {
     const { overlay, internals } = await bootGame();
-    expect(overlay.querySelector("#menuDailyStatus")!.textContent).toMatch(/New$/);
-    expect(clickAction(overlay, "open-daily")).toBe(true);
+    expect(overlay.querySelector('.cs-tab[data-tab="daily"] .cs-tab-sub')!.textContent).toBe("New today");
+    openTab(overlay, "daily");
     expect(internals.state).toBe("challengeSelect");
-    expect(overlay.querySelector('[data-action="cs-tab"][data-tab="daily"]')!.classList.contains("on")).toBe(true);
+    expect(overlay.querySelector('[data-action="home-tab"][data-tab="daily"]')!.classList.contains("on")).toBe(true);
     expect(overlay.querySelector('[data-action="daily-play"]')).toBeTruthy();
   });
 
   it("CHALLENGE PACKS menu button opens the pack shelf", async () => {
     const { overlay, internals } = await bootGame();
-    expect(clickAction(overlay, "challenges")).toBe(true);
+    openTab(overlay, "packs");
     expect(internals.state).toBe("challengeSelect");
-    expect(overlay.querySelector('[data-action="cs-tab"][data-tab="packs"]')!.classList.contains("on")).toBe(true);
+    expect(overlay.querySelector('[data-action="home-tab"][data-tab="packs"]')!.classList.contains("on")).toBe(true);
     expect(overlay.querySelectorAll('[data-action="pack-select"]')).toHaveLength(6);
   });
 
@@ -173,7 +168,7 @@ describe("DOM smoke per screen", () => {
 
   it("daily complete and game over offer SHARE; roster ones don't", async () => {
     const { overlay, internals } = await bootGame();
-    clickAction(overlay, "open-daily");
+    openTab(overlay, "daily");
     clickAction(overlay, "daily-play");
     clickAction(overlay, "challenge-go");
     (internals as unknown as { completeChallenge(): void }).completeChallenge();
@@ -229,10 +224,10 @@ describe("DOM smoke per screen", () => {
     let resolve!: (rows: unknown[]) => void;
     cloud.topScores.mockReturnValue(new Promise((r) => { resolve = r; }));
     const { overlay } = await bootGame();
-    clickAction(overlay, "open-daily");
+    openTab(overlay, "daily");
     clickAction(overlay, "daily-leaderboard");
     await vi.waitFor(() => expect(cloud.topScores).toHaveBeenCalled());
-    clickAction(overlay, "challenge-back");
+    openTab(overlay, "endless");
     resolve([]);
     await new Promise((r) => setTimeout(r, 0));
     expect(overlay.querySelector(".leaderboard-sheet")).toBeNull();
@@ -240,7 +235,7 @@ describe("DOM smoke per screen", () => {
 
   it("no LEADERBOARD button where leaderboards can't be read", async () => {
     const { overlay } = await bootGame();
-    clickAction(overlay, "open-daily");
+    openTab(overlay, "daily");
     expect(overlay.querySelector('[data-action="daily-leaderboard"]')).toBeNull();
   });
 
@@ -259,7 +254,7 @@ describe("DOM smoke per screen", () => {
 
   it("daily PLAY opens the intro and GO starts today's run", async () => {
     const { overlay, internals } = await bootGame();
-    clickAction(overlay, "open-daily");
+    openTab(overlay, "daily");
     expect(clickAction(overlay, "daily-play")).toBe(true);
     expect(internals.state).toBe("challengeIntro");
     expect(overlay.innerHTML).toContain("DAILY");
@@ -270,7 +265,7 @@ describe("DOM smoke per screen", () => {
 
   it("a daily run banks to the daily store and leaves roster progress alone", async () => {
     const { overlay, internals } = await bootGame();
-    clickAction(overlay, "open-daily");
+    openTab(overlay, "daily");
     clickAction(overlay, "daily-play");
     clickAction(overlay, "challenge-go");
     const g = internals as unknown as { score: number; completeChallenge(): void; endChallengeRun(): void; activeChallenge: { id: string } };
@@ -308,6 +303,7 @@ describe("DOM smoke per screen", () => {
 
   it("BLOCKS button opens the blocks guide", async () => {
     const { overlay, internals } = await bootGame();
+    clickAction(overlay, "open-learn");
     expect(clickAction(overlay, "open-blocks")).toBe(true);
     expect(internals.state).toBe("blocksGuide");
     expect(overlay.querySelector('[data-action="close-blocks"]')).toBeTruthy();
@@ -315,6 +311,7 @@ describe("DOM smoke per screen", () => {
 
   it("EDITOR opens the unlock shop when not unlocked", async () => {
     const { overlay, internals } = await bootGame({ unlocked: false });
+    openTab(overlay, "packs");
     expect(clickAction(overlay, "challenge-editor")).toBe(true);
     expect(internals.state).toBe("unlockShop");
     expect(overlay.querySelector('[data-action="iap-unlock"]')).toBeTruthy();
@@ -324,6 +321,7 @@ describe("DOM smoke per screen", () => {
 
   it("EDITOR opens the editor home when unlocked", async () => {
     const { overlay, internals } = await bootGame({ unlocked: true });
+    openTab(overlay, "packs");
     expect(clickAction(overlay, "challenge-editor")).toBe(true);
     expect(internals.state).toBe("editorHome");
     expect(overlay.querySelector('[data-action="editor-new"]')).toBeTruthy();
@@ -331,6 +329,7 @@ describe("DOM smoke per screen", () => {
 
   it("creating a custom challenge from editor home opens the edit screen", async () => {
     const { overlay, internals } = await bootGame({ unlocked: true });
+    openTab(overlay, "packs");
     clickAction(overlay, "challenge-editor");
     expect(clickAction(overlay, "editor-new")).toBe(true);
     expect(internals.state).toBe("editorEdit");
@@ -341,6 +340,7 @@ describe("DOM smoke per screen", () => {
 
   it("editor SETTINGS dialog renders", async () => {
     const { overlay, internals } = await bootGame({ unlocked: true });
+    openTab(overlay, "packs");
     clickAction(overlay, "challenge-editor");
     clickAction(overlay, "editor-new");
     expect(clickAction(overlay, "editor-open-settings")).toBe(true);
@@ -351,6 +351,7 @@ describe("DOM smoke per screen", () => {
 
   it("editor ADD WAVE dialog renders with preset chips", async () => {
     const { overlay, internals } = await bootGame({ unlocked: true });
+    openTab(overlay, "packs");
     clickAction(overlay, "challenge-editor");
     clickAction(overlay, "editor-new");
     expect(clickAction(overlay, "editor-add-wave")).toBe(true);
@@ -361,6 +362,7 @@ describe("DOM smoke per screen", () => {
 
   it("editor ADD CUSTOM WAVE dialog renders the slot grid", async () => {
     const { overlay, internals } = await bootGame({ unlocked: true });
+    openTab(overlay, "packs");
     clickAction(overlay, "challenge-editor");
     clickAction(overlay, "editor-new");
     expect(clickAction(overlay, "editor-add-custom-wave")).toBe(true);
@@ -371,6 +373,7 @@ describe("DOM smoke per screen", () => {
 
   it("dialog OK persists and exits the dialog", async () => {
     const { overlay, internals } = await bootGame({ unlocked: true });
+    openTab(overlay, "packs");
     clickAction(overlay, "challenge-editor");
     clickAction(overlay, "editor-new");
     clickAction(overlay, "editor-add-wave");
@@ -456,33 +459,73 @@ describe("DOM smoke per screen", () => {
     expect(localStorage.getItem("hexrain.challengeSelect.communityCollapsed.v1")).toBe("1");
   });
 
-  it("BACK from challenge select returns to menu", async () => {
+  it("the Endless tab returns to the menu", async () => {
     const { overlay, internals } = await bootGame();
-    clickAction(overlay, "challenges");
-    expect(clickAction(overlay, "challenge-back")).toBe(true);
+    openTab(overlay, "packs");
+    openTab(overlay, "endless");
     expect(internals.state).toBe("menu");
     expect(overlay.innerHTML).toContain("HEX RAIN");
   });
 
-  it("BACK from blocks guide returns to menu", async () => {
+  it("BACK from blocks guide returns to Learn to play", async () => {
     const { overlay, internals } = await bootGame();
+    clickAction(overlay, "open-learn");
+    clickAction(overlay, "learn-page");
     clickAction(overlay, "open-blocks");
     expect(clickAction(overlay, "close-blocks")).toBe(true);
     expect(internals.state).toBe("menu");
+    expect(overlay.querySelector('.home-sheet[aria-label="Learn to play"]')).toBeTruthy();
   });
 
-  it("BACK from editor home returns to menu", async () => {
+  it("BACK from editor home returns to Packs", async () => {
     const { overlay, internals } = await bootGame({ unlocked: true });
+    openTab(overlay, "packs");
     clickAction(overlay, "challenge-editor");
     expect(clickAction(overlay, "editor-home-back")).toBe(true);
-    expect(internals.state).toBe("menu");
+    expect(internals.state).toBe("challengeSelect");
+    expect(currentTab(overlay)).toBe("packs");
   });
 
   it("BACK from editor edit returns to editor home", async () => {
     const { overlay, internals } = await bootGame({ unlocked: true });
+    openTab(overlay, "packs");
     clickAction(overlay, "challenge-editor");
     clickAction(overlay, "editor-new");
     expect(clickAction(overlay, "editor-edit-back")).toBe(true);
     expect(internals.state).toBe("editorHome");
+  });
+
+  it("Settings holds the toggles and leads to Achievements, on every tab", async () => {
+    const { overlay } = await bootGame();
+    for (const tab of ["endless", "daily", "packs"] as const) {
+      openTab(overlay, tab);
+      clickAction(overlay, "open-settings");
+      const sfx = () => overlay.querySelector('[data-action="toggle-sfx"]')!.getAttribute("aria-pressed");
+      const before = sfx();
+      clickAction(overlay, "toggle-sfx");
+      expect(sfx()).not.toBe(before);
+      expect(overlay.querySelector('.home-sheet a[href="./credits/index.html"]')).toBeTruthy();
+      clickAction(overlay, "open-achievements");
+      expect(overlay.querySelectorAll(".ach-row").length).toBeGreaterThan(20);
+      clickAction(overlay, "close-home-sheet");
+      expect(overlay.querySelector(".home-sheet")).toBeNull();
+      expect(currentTab(overlay)).toBe(tab);
+    }
+  });
+
+  it("Learn to play pages through to Done, and a tap inside doesn't close it", async () => {
+    const { overlay, internals } = await bootGame();
+    clickAction(overlay, "open-learn");
+    const next = () => overlay.querySelector<HTMLElement>('.learn-nav .strong')!;
+    let pages = 1;
+    while (next().dataset.action === "learn-page") { next().click(); pages += 1; }
+    expect(pages).toBe(5);
+    overlay.querySelector<HTMLElement>(".learn-text")!.click();
+    expect(overlay.querySelector(".home-sheet")).toBeTruthy();
+    // Enter belongs to the sheet while it is open, not to PLAY.
+    internals.onInput("confirm", true);
+    expect(internals.state).toBe("menu");
+    next().click();
+    expect(overlay.querySelector(".home-sheet")).toBeNull();
   });
 });

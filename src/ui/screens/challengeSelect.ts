@@ -1,4 +1,5 @@
-// Challenge select screen — two tabs behind one switch:
+// The Daily and Packs tabs of the home screen (the switch and the frame
+// around them are components/homeChrome.ts; Endless is screens/menu.ts):
 //
 //   DAILY  one generated challenge per calendar day (src/daily.ts): a
 //          strip of recent days, the selected day's card, PLAY.
@@ -14,6 +15,7 @@
 // owned by Game). Click handlers remain in Game's central listener.
 
 import { difficultyTint } from "../components/blockIcon";
+import { renderHome } from "../components/homeChrome";
 import { escapeHtml } from "../escape";
 import { packName, type ChallengeDef, type ChallengeProgress } from "../../challenges";
 import type { CustomChallenge } from "../../customChallenges";
@@ -44,6 +46,11 @@ export type ChallengeSelectTab = "daily" | "packs";
 
 export interface ChallengeSelectProps {
   tab: ChallengeSelectTab;
+  /** Notes under the switch's Daily and Packs halves. */
+  dailyNote: string;
+  packsNote: string;
+  /** The editor is open to this player; otherwise its button is locked. */
+  editorUnlocked: boolean;
   /** Daily tab: the player's local date, and the day being looked at. */
   today: string;
   selectedDay: string;
@@ -82,38 +89,10 @@ export interface ChallengeSelectProps {
 }
 
 export function renderChallengeSelect(props: ChallengeSelectProps): string {
-  const solvedRoster = props.challenges.filter((c) => props.progress.completed.includes(c.id)).length;
-  const todayDone = dailyRecord(props.dailyProgress, props.today).completed;
-  const tabs = `
-    <div class="cs-switch" role="tablist" aria-label="Challenge mode">
-      ${renderTab("daily", props.tab, "Daily challenge", todayDone ? "Today's is done" : "Today's rain")}
-      ${renderTab("packs", props.tab, "Challenge packs", `${solvedRoster}/${props.challenges.length} solved`)}
-    </div>
-  `;
-  const body = props.tab === "daily" ? renderDaily(props) : renderPacks(props);
   return `
-    <div class="challenge-select cs" data-tab="${props.tab}">
-      <div class="challenge-select-top">
-        <button type="button" class="challenge-back" data-action="challenge-back">← Back</button>
-        <span class="challenge-select-title">Challenges</span>
-        <span class="challenge-select-spacer" aria-hidden="true"></span>
-      </div>
-      ${tabs}
-      ${body}
-    </div>
+    ${renderHome(props, props.tab === "daily" ? renderDaily(props) : renderPacks(props))}
     ${props.leaderboardSheetHtml}
     ${props.reportSheetHtml}
-  `;
-}
-
-function renderTab(tab: ChallengeSelectTab, current: ChallengeSelectTab, title: string, sub: string): string {
-  const on = tab === current;
-  return `
-    <button type="button" class="cs-tab${on ? " on" : ""}" role="tab" aria-selected="${on}"
-      data-action="cs-tab" data-tab="${tab}">
-      <span class="cs-tab-title">${escapeHtml(title)}</span>
-      <span class="cs-tab-sub">${escapeHtml(sub)}</span>
-    </button>
   `;
 }
 
@@ -312,6 +291,10 @@ function renderPacks(props: ChallengeSelectProps): string {
     <div class="cs-shelf" data-cs-shelf>${shelf}</div>
     ${packHtml}
     ${iapHtml}
+    <button type="button" class="cs-editor" data-action="challenge-editor">
+      <span>${props.editorUnlocked ? "" : "🔒 "}Challenge editor</span>
+      <span class="cs-editor-sub">Build your own and share it</span>
+    </button>
     ${sections.join("")}
   `;
 }

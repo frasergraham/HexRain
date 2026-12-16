@@ -52,24 +52,7 @@ function buildDom(): {
         <canvas id="game"></canvas>
         <div id="controlsHint" hidden></div>
         <div id="canvasWheel"><div id="canvasKnob"></div></div>
-        <div id="overlay" class="overlay">
-          <h1>HEX RAIN</h1>
-          <div id="difficultyButtons">
-            <button data-difficulty="easy"></button>
-            <button data-difficulty="medium" aria-pressed="true"></button>
-            <button data-difficulty="hard"></button>
-            <button data-difficulty="hardcore"></button>
-          </div>
-          <button class="play-btn" data-action="play">PLAY</button>
-          <button data-action="challenges">CHALLENGES</button>
-          <button data-action="challenge-editor">EDITOR</button>
-          <button data-action="open-blocks">BLOCKS</button>
-          <button data-action="toggle-sfx"></button>
-          <button data-action="toggle-music"></button>
-          <button data-action="reset-hints"></button>
-          <div id="achievementBadges"></div>
-          <span id="achievementCount"></span>
-        </div>
+        <div id="overlay" class="overlay"></div>
         <div id="touchbar"></div>
       </main>
     </div>

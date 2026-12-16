@@ -264,8 +264,8 @@ Score-gated extras for normal cluster spawns:
 
 ## Challenge mode
 
-The challenge select screen (`ui/screens/challengeSelect.ts`) has two
-tabs: **Daily challenge** and **Challenge packs**. Packs holds the
+The challenge select screen (`ui/screens/challengeSelect.ts`) is two of the home
+tabs (see Home below): **Daily challenge** and **Challenge packs**. Packs holds the
 roster (hand-authored, locked behind a 3-of-5 unlock gate) plus custom
 (player-authored, locally stored) and community (player-published,
 hosted in iCloud) challenges. The tab and the open pack persist in
@@ -302,8 +302,8 @@ through the normal `startChallenge()` pipeline as a synthetic
   not last-write-wins, so two devices never lose each other's days.
 - **Leaderboard**: the generic `Score` record, key `daily:<day>`,
   version = the generator rule's `version`. Shown on the intro screen.
-- **Entry points**: the menu's DAILY CHALLENGE button (status line:
-  date · stars or % · streak), and `?daily=YYYY-MM-DD` deep links
+- **Entry points**: the home switch's Daily challenge tab (its note is
+  today's stars, % or "New today"), and `?daily=YYYY-MM-DD` deep links
   (`Game.openDaily`; web query param + iOS universal link via the
   second component in `public/.well-known/apple-app-site-association`).
   An invalid or future day lands on today.
@@ -316,7 +316,32 @@ through the normal `startChallenge()` pipeline as a synthetic
 The intro, complete and challenge game-over screens share the select
 screen's flat chrome (role-named CSS variables scoped to `.cs`,
 `.challenge-intro`, `.challenge-gameover` at the end of `style.css`).
-The endless menu and game-over are not restyled.
+The endless game-over is not restyled.
+
+### Home: one switch, three tabs
+
+`ui/components/homeChrome.ts` frames the three top-level screens:
+Endless (`screens/menu.ts`, state `menu`), Daily challenge and Challenge
+packs (`screens/challengeSelect.ts`, state `challengeSelect`). The switch
+at the top replaces Back buttons between them; `Game.openHomeTab` is the
+one way across. Learn to play and Settings sit at the bottom of all three
+and open sheets (`screens/homeSheets.ts`, `Game.homeSheet`):
+
+- **Settings**: SFX, music, achievements, replay hints, credits.
+- **Learn to play**: five cards, and the blocks guide.
+- The challenge editor opens from the Packs tab and returns there.
+
+The look follows Hex Walls' PuzzleKitUI (ModeSwitch, TeachSheet,
+SettingsSheet) but shares no code with it: that package is SwiftUI, and
+its web half has no UI.
+
+### Move slider
+
+`bindSlider` in `input.ts` is a relative drag from **anywhere** on the
+pad. Never make it ignore a touch (off the knob, or during the 3-2-1
+resume count): a touch ignored at the start is dead until it is lifted,
+and the handle looks stuck. While paused it is disabled but still follows
+the finger, so a thumb already down can drag as soon as play resumes.
 
 A **pack is a roster block** under a shelf name (`PACK_NAMES` in
 `challenges.ts`). Ids (`B-I`), the progress key and the unlock rule are

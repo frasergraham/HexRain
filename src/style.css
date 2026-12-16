@@ -275,8 +275,9 @@ body.editor-previewing #app {
   transition: opacity 120ms;
 }
 
+/* Still takes touches: a thumb put down during the 3-2-1 has to be able
+   to drag once play resumes (see bindSlider's setEnabled). */
 .movepad.disabled {
-  pointer-events: none;
   opacity: 0.45;
 }
 
@@ -732,45 +733,6 @@ body.editor-previewing #app {
    starts so the in-game high score still tracks live. */
 body:not(.in-play) .hud-right {
   visibility: hidden;
-}
-
-.menu-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 6px 10px;
-  margin-top: 8px;
-  padding: 0 4px;
-}
-
-/* Small unobtrusive link-style button to clear the seen-hints memory
-   so the player can replay the AVOID/HEAL/SLOW/etc. teach moments. */
-.reset-hints {
-  margin: 0;
-  padding: 4px 10px;
-  font: inherit;
-  font-size: 10px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: #6f7aa6;
-  background: transparent;
-  border: 1px solid #2a3057;
-  border-radius: 8px;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: color 120ms, border-color 120ms;
-}
-
-.reset-hints:hover,
-.reset-hints:active {
-  color: #aab4dc;
-  border-color: #3a4280;
-}
-
-.reset-hints:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 
 .audio-toggles {
@@ -1725,30 +1687,6 @@ body:not(.in-play) .hud-right {
   text-transform: uppercase;
   color: #6f7aa6;
   margin-top: 8px;
-}
-
-.credits-link {
-  display: inline-block;
-  margin: 0;
-  padding: 4px 10px;
-  font: inherit;
-  font-size: 10px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: #6f7aa6;
-  background: transparent;
-  border: 1px solid #2a3057;
-  border-radius: 8px;
-  text-decoration: none;
-  -webkit-tap-highlight-color: transparent;
-  transition: color 120ms, border-color 120ms;
-}
-
-.credits-link:hover,
-.credits-link:active {
-  color: #aab4dc;
-  border-color: #3a4280;
-  text-decoration: none;
 }
 
 /* Polyhex blob: the container is sized inline by JS to the bounding box
@@ -4210,8 +4148,8 @@ body:not(.in-play) #touchbar {
 /* --- mode switch ------------------------------------------------- */
 .cs-switch {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
   flex: none;
 }
 
@@ -4219,8 +4157,10 @@ body:not(.in-play) #touchbar {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 2px;
-  padding: 10px 8px;
+  min-width: 0;
+  padding: 10px 4px;
   font-family: inherit;
   color: var(--muted);
   background: var(--panel);
@@ -4238,7 +4178,8 @@ body:not(.in-play) #touchbar {
 }
 
 .cs-tab-title {
-  font-size: 15px;
+  font-size: 13px;
+  line-height: 1.2;
   font-weight: 700;
   letter-spacing: 0.01em;
 }
@@ -4246,6 +4187,304 @@ body:not(.in-play) #touchbar {
 .cs-tab-sub {
   font-size: 11px;
   opacity: 0.8;
+}
+
+/* --- home frame: switch, content, dock ---------------------------- */
+.home {
+  padding: max(12px, env(safe-area-inset-top)) 0 max(4px, calc(env(safe-area-inset-bottom) - 16px));
+  overflow: hidden;
+}
+
+.home-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.home-endless {
+  width: min(340px, 100%);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.home-endless .tagline {
+  margin: -8px 0 12px;
+}
+
+.home-endless .menu-best {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  background: var(--panel);
+  border-color: var(--line);
+}
+
+.home-endless .difficulty-buttons button {
+  padding: 10px 4px;
+}
+
+.home-endless .difficulty-buttons button.active {
+  box-shadow: none;
+  transform: none;
+}
+
+.home-endless .cs-play {
+  width: 100%;
+  margin: 0;
+}
+
+.home-dock {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.home-dock-btn,
+.cs-editor {
+  flex: none;
+  padding: 13px 8px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cs-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: center;
+}
+
+.cs-editor-sub {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* --- home sheets: settings, achievements, learn to play ----------- */
+.home-sheet {
+  box-sizing: border-box;
+  background: #1a1e2e;
+  border-color: #2c3350;
+  color: #e8ecf3;
+}
+
+.home-sheet .modal-sheet-header {
+  color: #e8ecf3;
+  text-align: left;
+}
+
+.home-sheet .modal-close {
+  min-width: 40px;
+  min-height: 40px;
+  font-size: 22px;
+}
+
+.set-group {
+  background: #212740;
+  border: 1px solid #2c3350;
+  border-radius: 10px;
+}
+
+.set-row {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 14px;
+  font-family: inherit;
+  font-size: 15px;
+  text-align: left;
+  text-decoration: none;
+  color: inherit;
+  background: none;
+  border: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button.set-row {
+  cursor: pointer;
+}
+
+.set-row + .set-row {
+  border-top: 1px solid #2c3350;
+}
+
+.set-value {
+  color: #8c97b4;
+}
+
+.set-switch {
+  flex: none;
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: radial-gradient(circle at 13px 50%, #8c97b4 9px, transparent 10px) #12141f;
+  border: 1px solid #4a5480;
+}
+
+[aria-pressed="true"] > .set-switch {
+  background: radial-gradient(circle at 31px 50%, #fff 9px, transparent 10px) #3f5c99;
+  border-color: #7d9bd6;
+}
+
+.set-btn {
+  min-height: 40px;
+  padding: 8px 16px;
+  font-family: inherit;
+  font-size: 14px;
+  color: #e8ecf3;
+  background: #212740;
+  border: 1px solid #4a5480;
+  border-radius: 10px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.set-btn.strong {
+  background: #3f5c99;
+  border-color: #7d9bd6;
+}
+
+.set-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ach-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ach-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 2px;
+  text-align: left;
+}
+
+.ach-row + .ach-row {
+  border-top: 1px solid #2c3350;
+}
+
+.ach-row:not(.earned) .ach-hex {
+  filter: grayscale(1);
+  opacity: 0.35;
+}
+
+.ach-row:not(.earned) .ach-name {
+  color: #8c97b4;
+}
+
+.ach-hex {
+  flex: none;
+  width: 38px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+  background: var(--badge-tint);
+  color: #0d0f1c;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.ach-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ach-name {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ach-desc {
+  font-size: 12px;
+  color: #8c97b4;
+}
+
+.ach-done {
+  color: #3fb98c;
+}
+
+.learn-figure {
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #12141f;
+  border-radius: 10px;
+}
+
+.learn-figure svg {
+  width: 200px;
+  height: 100px;
+}
+
+.learn-figure canvas {
+  width: 60px;
+  height: 60px;
+}
+
+.learn-title {
+  margin: 4px 0 0;
+  font-size: 18px;
+}
+
+.learn-text {
+  margin: 0;
+  /* Room for the longest card, so Next doesn't move between pages. */
+  min-height: 6em;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #c3cbe0;
+}
+
+.learn-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.learn-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4a5480;
+}
+
+.learn-dots .on {
+  background: #e8ecf3;
+}
+
+.learn-nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 
 /* --- day strip --------------------------------------------------- */
@@ -4697,28 +4936,6 @@ body:not(.in-play) #touchbar {
 .cs .iap-banner,
 .cs .challenge-official {
   flex: none;
-}
-
-/* --- menu: the daily's entry point -------------------------------- */
-.menu-daily {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 9px 0 8px;
-}
-
-.menu-daily-status {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  opacity: 0.8;
-  font-feature-settings: "tnum" 1;
-}
-
-.menu-daily.done .menu-daily-status {
-  color: #f2b53b;
-  opacity: 1;
 }
 
 /* ==================================================================
