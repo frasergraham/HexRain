@@ -102,3 +102,25 @@ describe("Score.pct (INT64 in CloudKit)", () => {
     expect(decodeScorePct(100)).toBe(100);
   });
 });
+
+describe("bookmarks in the private record", () => {
+  const custom = (over: object) => ({
+    id: "custom:installed:pub-1", name: "X", seed: 1, difficulty: 3 as const,
+    effects: { slowDuration: 5, fastDuration: 5, shieldDuration: 10, droneDuration: 10, dangerSize: 7 },
+    stars: { one: 1, two: 2, three: 3 }, waves: ["size=1, rate=0.5, count=5"],
+    createdAt: 1, updatedAt: 1, best: 0, bestPct: 0, starsEarned: 0 as const,
+    installedFrom: "pub-1", installedVersion: 1, ...over,
+  });
+  const trip = async (over: object) => {
+    const { customChallengeToFields, fieldsToCustomChallenge } = await import("../src/cloudSync");
+    const fields = customChallengeToFields(custom(over));
+    expect(fields).not.toHaveProperty("bookmarked");
+    return fieldsToCustomChallenge({ recordName: "custom:installed:pub-1", fields } as never);
+  };
+
+  it("round-trips without a new field, and older copies count as bookmarked", async () => {
+    expect(await trip({ bookmarked: false })).toMatchObject({ bookmarked: false, stars: { one: 1, two: 2, three: 3 } });
+    expect((await trip({ bookmarked: true }))?.bookmarked).toBe(true);
+    expect((await trip({}))?.bookmarked).toBe(true);
+  });
+});

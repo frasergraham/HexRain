@@ -331,7 +331,7 @@ corners of all three; content scrolls underneath them. They open sheets (`screen
 - **Learn to play**: five cards, and the blocks guide.
 - Packs has two pages (`Game` keeps the choice in `STORAGE_KEYS.packsPage`):
   **Official**, the roster, and **Community** (`screens/communityPacks.ts`),
-  which holds My challenges, Installed, the three browse lists and the
+  which holds My challenges, Bookmarked, the three browse lists and the
   challenge editor button. Both are a shelf of tiles over a grid of cards.
 - The day strip shows one calendar month, to the end of next month. Days
   ahead are announced ("Will release on…") and never playable. Pulling the
@@ -443,14 +443,15 @@ roster's `B-I` ids.
 
 States: `editorHome` (list), `editorEdit` (single-challenge wave list).
 
-**editorHome** lists every custom challenge as an action row with
-PLAY / EDIT / PUBLISH / UPDATE / UNPUBLISH buttons. Below the player's
-own list, a **Remix Existing** section lists every unlocked roster
-challenge AND every installed community challenge as REMIX rows that
-clone into a fresh editable copy (independent of the source — no
-auto-update link). Rows support **swipe-left to delete** (96 px reveal,
-red action button, confirmation dialog before destruction). Pointer
-events cover both touch and mouse.
+**editorHome** is built from the Packs parts (`ui/components/packParts.ts`)
+with two pages. **My challenges**: a New challenge button, then one card per
+challenge the player made. The card opens the editor (which has PLAY), with
+Publish / Update and a ✕ that deletes, or unpublishes a published one, both
+after a confirm. **Remix**: a shelf of unlocked packs plus Bookmarked; tapping
+a card clones it into a fresh editable copy, independent of the source.
+
+The editor's screens and wave dialogs share one header
+(`ui/components/topBar.ts`) and one block at the end of `style.css`.
 
 **editorEdit** shows the wave list with reorder/delete, a wave-add
 button (preset picker → composes a wave-DSL line), a Custom Wave editor
@@ -517,11 +518,16 @@ bundle id). The schema lives in source control at
     `upvoteCount` (TOP), or `installCount` (ACTIVE). The `installed`
     filter renders the player's installed list locally (with a parallel
     fetch to refresh live counts) and works offline.
-  - **Install.** `installCommunity(p)` writes a local `CustomChallenge`
-    tagged with `installedFrom: recordName` and `installedVersion: N`.
-    Bumps `installCount` best-effort.
+  - **Play and bookmark.** Playing or bookmarking makes a local copy
+    (`communityCopy`) tagged with `installedFrom: recordName` and
+    `installedVersion: N`; it holds the best score and stars.
+    `bookmarked` only decides whether it is on the Bookmarked shelf:
+    removing a bookmark keeps the copy. A copy with no value (made before
+    bookmarks) counts as bookmarked. In the private CloudKit record the
+    flag rides inside the `stars` JSON, so the schema is unchanged.
+    `bookmarkCommunity` moves `installCount` best-effort.
   - **Live updates.** `subscribeToInstalledUpdates()` registers a
-    CKQuerySubscription on the player's installed record names. On
+    CKQuerySubscription on the player's bookmarked record names. On
     publish-side edits, `applyInstalledUpdate` patches the local copy
     in place — preserving local `best` / `bestPct` / `starsEarned`
     (silent auto-update with stat preservation, the model the user
@@ -538,9 +544,9 @@ bundle id). The schema lives in source control at
 
 **UI (game.ts):**
 - Packs → Community (`screens/communityPacks.ts`): a shelf of My
-  challenges, Installed, New, Top and Popular. The last three query
+  challenges, Bookmarked, New, Top and Popular. The last three query
   CloudKit when opened; a failed load waits for "Try again". A published
-  card installs or plays; tapping it opens the challenge's own screen
+  card plays, with a bookmark toggle beside it; tapping it opens the challenge's own screen
   (`screens/singleChallenge.ts`) with like, report and share.
 - Editor Home's PUBLISH button is enabled whenever the CloudKit bridge
   is available (iOS) — UPDATE when already published, plus a sibling

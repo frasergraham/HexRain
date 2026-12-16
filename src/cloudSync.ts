@@ -47,6 +47,7 @@ import {
   findCustomByPublishedRecord,
   listCustomChallenges,
   loadCustomChallenges,
+  setBookmarked,
   setPublishedMeta,
   upsertCustomChallenge,
   type CustomChallenge,
@@ -418,41 +419,53 @@ export async function fetchCommunityChallenge(recordName: string): Promise<Publi
   return recordToPublished(rec);
 }
 
-// Install a published challenge into the local custom-challenge store.
-// Re-installing the same record (by recordName) updates the existing
-// install in place rather than creating a duplicate.
-export async function installCommunity(p: PublishedChallenge): Promise<CustomChallenge | null> {
-  const existing = findCustomByPublishedRecord(p.recordName);
-  // Installing your own published challenge is a no-op: the local
-  // record (with publishedRecordName) already exists in My Challenges.
-  // Tagging it with installedFrom would move it to the Installed list
-  // and a subsequent uninstall would delete the authored copy.
-  if (existing && existing.publishedRecordName === p.recordName) {
-    return existing;
-  }
-  const local: CustomChallenge = upsertCustomChallenge({
-    id: existing?.id ?? `custom:installed:${p.recordName}`,
+// The player's local copy of a community challenge, made on first play or
+// bookmark. A run needs one: it holds the best score and stars, and names
+// the leaderboard. Your own published challenge uses the original.
+export function communityCopy(p: PublishedChallenge): CustomChallenge {
+  const content = {
     name: p.name,
-    seed: p.seed,
     difficulty: p.difficulty,
+    seed: p.seed,
     effects: { ...p.effects },
-    stars: { ...p.stars },
     waves: [...p.waves],
-    createdAt: existing?.createdAt ?? Date.now(),
-    updatedAt: Date.now(),
-    best: existing?.best ?? 0,
-    bestPct: existing?.bestPct ?? 0,
-    starsEarned: existing?.starsEarned ?? 0,
-    remixedFrom: existing?.remixedFrom,
-    installedFrom: p.recordName,
+    stars: { ...p.stars },
     installedVersion: p.version,
     installedAuthorName: p.authorName,
-  });
-  // Increment installCount best-effort; we don't await because the user
-  // shouldn't have to wait for a write to play.
-  void bumpField("public", p.recordName, "installCount", p.installCount + 1);
-  await refreshSubscriptions();
-  return local;
+  };
+  const existing = findCustomByPublishedRecord(p.recordName);
+  if (!existing) {
+    return upsertCustomChallenge({
+      ...content,
+      id: `custom:installed:${p.recordName}`,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      best: 0,
+      bestPct: 0,
+      starsEarned: 0,
+      installedFrom: p.recordName,
+      bookmarked: false,
+    });
+  }
+  if (existing.publishedRecordName || p.version <= (existing.installedVersion ?? 0)) return existing;
+  applyInstalledUpdate(p.recordName, content);
+  return findCustomByPublishedRecord(p.recordName) ?? existing;
+}
+
+// Put a copy on the Bookmarked shelf or take it off. The copy and its
+// best score stay either way. The public count (`installCount`) follows
+// best-effort.
+export function bookmarkCommunity(copy: CustomChallenge, on: boolean): void {
+  const recordName = copy.installedFrom;
+  if (!recordName || copy.bookmarked === on) return;
+  setBookmarked(copy.id, on);
+  void (async () => {
+    await refreshSubscriptions();
+    const rec = await fetchRecord("public", recordName);
+    if (!rec) return;
+    const count = numberField(rec.fields["installCount"]) ?? 0;
+    await bumpField("public", recordName, "installCount", Math.max(0, count + (on ? 1 : -1)));
+  })().catch((err) => console.warn("[community] bookmark sync failed:", err));
 }
 
 // ---------- Official challenge overrides ---------------------------------
@@ -950,7 +963,10 @@ export async function subscribeToInstalledUpdates(): Promise<void> {
 }
 
 async function refreshSubscriptions(): Promise<void> {
+  // Bookmarked copies follow the author's edits in the background; the
+  // others catch up when next played (communityCopy).
   const installed = listCustomChallenges()
+    .filter((c) => c.bookmarked)
     .map((c) => c.installedFrom)
     .filter((rn): rn is string => typeof rn === "string" && rn.length > 0);
   await subscribePublished(installed);
@@ -970,13 +986,16 @@ function shortHash(input: string): string {
   return hashSeed(input).toString(36);
 }
 
-function customChallengeToFields(c: CustomChallenge): Record<string, CloudKitField> {
+// Exported for tests.
+export function customChallengeToFields(c: CustomChallenge): Record<string, CloudKitField> {
   return {
     name: c.name,
     seed: c.seed,
     difficulty: c.difficulty,
     effects: JSON.stringify(c.effects),
-    stars: JSON.stringify(c.stars),
+    // `bookmarked` rides in this JSON: production CloudKit rejects a field
+    // its schema doesn't have, and older builds ignore the extra key.
+    stars: JSON.stringify(c.installedFrom ? { ...c.stars, bookmarked: c.bookmarked !== false } : c.stars),
     waves: c.waves,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
@@ -1022,7 +1041,8 @@ function decodeWaves(raw: CloudKitField | undefined): string[] {
   return Array.isArray(raw) ? (raw as unknown[]).filter((w): w is string => typeof w === "string") : [];
 }
 
-function fieldsToCustomChallenge(rec: CloudKitRecord): CustomChallenge | null {
+// Exported for tests.
+export function fieldsToCustomChallenge(rec: CloudKitRecord): CustomChallenge | null {
   return {
     id: rec.recordName,
     name: stringField(rec.fields["name"]) ?? "Untitled",
@@ -1043,6 +1063,7 @@ function fieldsToCustomChallenge(rec: CloudKitRecord): CustomChallenge | null {
     installedFrom: stringField(rec.fields["installedFrom"]) || undefined,
     installedVersion: numberField(rec.fields["installedVersion"]) || undefined,
     installedAuthorName: stringField(rec.fields["installedAuthorName"]) || undefined,
+    bookmarked: !/"bookmarked":false/.test(stringField(rec.fields["stars"]) ?? ""),
   };
 }
 

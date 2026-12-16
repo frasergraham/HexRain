@@ -1,19 +1,18 @@
 // Packs → Community. The same shape as the official packs: a shelf of
 // tiles, the picked one open below it as a grid of cards. Two tiles are
-// the player's own (Mine, Installed); the others are ways of browsing
+// the player's own (Mine, Bookmarked); the others are ways of browsing
 // what people have published.
 //
 // Pure render — Game owns the browse list's load lifecycle.
 
-import { renderDifficulty } from "../components/difficulty";
-import { IOS_SHARE_GLYPH_SVG } from "../components/icons";
-import { renderCardScore, renderDot, renderMark, type CardProgress } from "../components/packParts";
+import { bookmarkGlyph, IOS_SHARE_GLYPH_SVG } from "../components/icons";
+import { renderCard, renderCardScore, renderDot, renderMark, renderShelfTile, type CardProgress } from "../components/packParts";
 import { escapeHtml } from "../escape";
 import { challengeContentHash } from "../../challengeVersion";
 import type { CommunitySort, PublishedChallenge } from "../../cloudSync";
 import type { CustomChallenge } from "../../customChallenges";
 
-export type CommunityShelf = "mine" | "installed" | CommunitySort;
+export type CommunityShelf = "mine" | "bookmarked" | CommunitySort;
 
 const BROWSE: ReadonlyArray<{ id: CommunitySort; name: string; sub: string }> = [
   { id: "newest", name: "New", sub: "Latest from players" },
@@ -28,7 +27,7 @@ export function isBrowseShelf(s: CommunityShelf): s is CommunitySort {
 /** The saved shelf if it can be shown, else the player's own challenges
  *  when they have some, else what's new. */
 export function pickCommunityShelf(saved: string, readable: boolean, hasAuthored: boolean): CommunityShelf {
-  if (saved === "mine" || saved === "installed") return saved;
+  if (saved === "mine" || saved === "bookmarked") return saved;
   if (!readable) return "mine";
   return BROWSE.find((b) => b.id === saved)?.id ?? (hasAuthored ? "mine" : "newest");
 }
@@ -39,12 +38,15 @@ export interface CommunityPacksProps {
   /** Whether published challenges can be reached (iOS plugin or web token). */
   readable: boolean;
   authored: CustomChallenge[];
-  installed: CustomChallenge[];
+  bookmarked: CustomChallenge[];
+  /** Local copies of published challenges by record name: played,
+   *  bookmarked, or the player's own. */
+  copies: ReadonlyMap<string, CustomChallenge>;
   /** The browse list for `shelf`, when it is a browse shelf. */
   browse: { loaded: boolean; error: boolean; challenges: PublishedChallenge[] };
 }
 
-function progressOf(c: CustomChallenge): CardProgress {
+export function customProgress(c: CustomChallenge): CardProgress {
   return { best: c.best, bestPct: c.bestPct, stars: c.starsEarned, done: c.starsEarned > 0 || c.bestPct >= 100 };
 }
 
@@ -52,7 +54,7 @@ export function renderCommunityPacks(props: CommunityPacksProps): string {
   const { shelf } = props;
   const tiles = [
     ownTile("mine", "My challenges", props.editorUnlocked ? "Made by you" : "Locked", props.authored, shelf, !props.editorUnlocked),
-    ownTile("installed", "Installed", "Saved from players", props.installed, shelf, false),
+    ownTile("bookmarked", "Bookmarked", "Kept from players", props.bookmarked, shelf, false),
     ...(props.readable ? BROWSE.map((b) => tile(b.id, b.name, b.sub, shelf, "", "Browse")) : []),
   ].join("");
 
@@ -70,25 +72,18 @@ export function renderCommunityPacks(props: CommunityPacksProps): string {
 }
 
 function tile(id: CommunityShelf, name: string, sub: string, picked: CommunityShelf, middle: string, count: string, cls = ""): string {
-  return `
-    <button type="button" class="cs-pack${id === picked ? " selected" : ""}${cls}"
-      data-action="community-shelf" data-shelf="${id}" aria-pressed="${id === picked}">
-      <span class="cs-pack-head">
-        <span class="cs-pack-name">${name}</span>
-        <span class="cs-pack-band">${sub}</span>
-      </span>
-      ${middle}
-      <span class="cs-pack-count">${count}</span>
-    </button>
-  `;
+  return renderShelfTile({
+    attrs: `data-action="community-shelf" data-shelf="${id}"`,
+    name, sub, picked: id === picked, middle, count, cls,
+  });
 }
 
 const MAX_DOTS = 5;
 
 function ownTile(id: CommunityShelf, name: string, sub: string, list: CustomChallenge[], picked: CommunityShelf, locked: boolean): string {
   const shown = locked ? [] : list;
-  const done = shown.filter((c) => progressOf(c).done).length;
-  const dots = shown.slice(0, MAX_DOTS).map((c) => renderDot(progressOf(c))).join("");
+  const done = shown.filter((c) => customProgress(c).done).length;
+  const dots = shown.slice(0, MAX_DOTS).map((c) => renderDot(customProgress(c))).join("");
   return tile(
     id, name, sub, picked,
     dots ? `<span class="cs-dots">${dots}</span>` : "",
@@ -111,13 +106,13 @@ function renderOpen(props: CommunityPacksProps): string {
         : empty("Nothing here yet. Build one in the challenge editor."),
     );
   }
-  if (shelf === "installed") {
+  if (shelf === "bookmarked") {
     return panel(
-      "Installed",
-      count(props.installed.length),
-      props.installed.length > 0
-        ? cards(props.installed.map(installedCard))
-        : empty("Challenges you install from other players are kept here."),
+      "Bookmarked",
+      count(props.bookmarked.length),
+      props.bookmarked.length > 0
+        ? cards(props.bookmarked.map(bookmarkedCard))
+        : empty("Bookmark a community challenge to keep it here."),
     );
   }
   const { name, sub } = BROWSE.find((b) => b.id === shelf)!;
@@ -130,8 +125,7 @@ function renderOpen(props: CommunityPacksProps): string {
         <button type="button" class="cs-card-btn" data-action="community-shelf" data-shelf="${shelf}">Try again</button>
       </div>`;
   } else if (challenges.length > 0) {
-    const have = new Set(props.installed.map((c) => c.installedFrom));
-    body = cards(challenges.map((p) => publishedCard(p, have.has(p.recordName))));
+    body = cards(challenges.map((p) => publishedCard(p, props.copies.get(p.recordName))));
   } else {
     body = empty(loaded ? "No community challenges yet. Publish one from the editor to start the list." : "Loading…");
   }
@@ -154,43 +148,28 @@ function panel(title: string, sub: string, body: string, locked = false): string
   `;
 }
 
-/** A card whose whole face is one button (`open`), with small buttons
- *  along the bottom. */
-function card(opts: {
-  open: string;
-  tag: string;
-  name: string;
-  difficulty: number;
-  detail: string;
-  mark: string;
-  actions: string;
-  done: boolean;
-}): string {
-  return `
-    <div class="challenge-card cs-ccard${opts.done ? " completed" : ""}">
-      <span class="challenge-card-id cs-ccard-tag">${opts.tag}</span>
-      <button type="button" class="challenge-card-name cs-ccard-open" ${opts.open}>${escapeHtml(opts.name)}</button>
-      ${renderDifficulty(opts.difficulty)}
-      ${opts.detail}
-      ${opts.mark}
-      <div class="cs-ccard-actions">${opts.actions}</div>
-    </div>
-  `;
-}
-
 function shareButton(recordName: string, name: string): string {
   return `<button type="button" class="cs-card-btn icon" data-action="community-share" data-record-name="${escapeHtml(recordName)}" data-share-name="${escapeHtml(name)}" aria-label="Share">${IOS_SHARE_GLYPH_SVG}</button>`;
 }
 
-function authoredCard(c: CustomChallenge): string {
-  const p = progressOf(c);
-  const id = escapeHtml(c.id);
-  // Edits made since the last publish drift the content hash.
+function bookmarkButton(recordName: string, on: boolean): string {
+  return `<button type="button" class="cs-card-btn icon${on ? " marked" : ""}" data-action="community-bookmark" data-record-name="${escapeHtml(recordName)}" aria-label="Bookmark" aria-pressed="${on}">${bookmarkGlyph(on)}</button>`;
+}
+
+/** Edits made since the last publish drift the content hash. */
+export function publishState(c: CustomChallenge): string {
+  if (!c.publishedRecordName) return "Private";
   const draft = c.publishedContentHash != null
     && challengeContentHash({ waves: c.waves, effects: c.effects }) !== c.publishedContentHash;
-  return card({
+  return draft ? "Unpublished edits" : "Published";
+}
+
+function authoredCard(c: CustomChallenge): string {
+  const p = customProgress(c);
+  const id = escapeHtml(c.id);
+  return renderCard({
     open: `data-action="editor-play" data-custom-id="${id}"`,
-    tag: !c.publishedRecordName ? "Private" : draft ? "Unpublished edits" : "Published",
+    tag: publishState(c),
     name: c.name,
     difficulty: c.difficulty,
     detail: renderCardScore(p),
@@ -202,10 +181,10 @@ function authoredCard(c: CustomChallenge): string {
   });
 }
 
-function installedCard(c: CustomChallenge): string {
-  const p = progressOf(c);
+function bookmarkedCard(c: CustomChallenge): string {
+  const p = customProgress(c);
   const id = escapeHtml(c.id);
-  return card({
+  return renderCard({
     open: `data-action="installed-play" data-custom-id="${id}"`,
     tag: `by ${escapeHtml(c.installedAuthorName ?? "the community")}`,
     name: c.name,
@@ -216,13 +195,14 @@ function installedCard(c: CustomChallenge): string {
     actions: `
       <button type="button" class="cs-card-btn" data-action="editor-remix-custom" data-custom-id="${id}">Remix</button>
       ${c.installedFrom ? shareButton(c.installedFrom, c.name) : ""}
-      <button type="button" class="cs-card-btn icon" data-action="installed-uninstall" data-custom-id="${id}" aria-label="Uninstall">✕</button>`,
+      ${c.installedFrom ? bookmarkButton(c.installedFrom, true) : ""}`,
   });
 }
 
-function publishedCard(p: PublishedChallenge, installed: boolean): string {
+function publishedCard(p: PublishedChallenge, copy: CustomChallenge | undefined): string {
+  const progress = copy ? customProgress(copy) : null;
   const rn = escapeHtml(p.recordName);
-  return card({
+  return renderCard({
     // Like, report and share live on the challenge's own screen.
     open: `data-action="community-open" data-record-name="${rn}"`,
     tag: `by ${escapeHtml(p.authorName)}`,
@@ -233,10 +213,10 @@ function publishedCard(p: PublishedChallenge, installed: boolean): string {
         <span title="Plays">▶ ${p.playCount}</span>
         <span title="Likes">♥ ${p.upvoteCount}</span>
       </div>`,
-    mark: "",
-    done: false,
-    actions: installed
-      ? `<button type="button" class="cs-card-btn" data-action="community-play" data-record-name="${rn}">Play</button>`
-      : `<button type="button" class="cs-card-btn strong" data-action="community-install" data-record-name="${rn}">Install</button>`,
+    mark: progress ? renderMark(progress) : "",
+    done: progress?.done ?? false,
+    actions: `
+      <button type="button" class="cs-card-btn strong" data-action="community-play" data-record-name="${rn}">Play</button>
+      ${copy?.publishedRecordName ? "" : bookmarkButton(p.recordName, !!copy?.bookmarked)}`,
   });
 }

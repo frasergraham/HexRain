@@ -1,6 +1,9 @@
 // Pieces the official packs and the community page draw the same way:
 // the progress hexes on a shelf tile, and a card's corner mark and stars.
 
+import { renderDifficulty } from "./difficulty";
+import { escapeHtml } from "../escape";
+
 /** How far somebody has got with one challenge. */
 export interface CardProgress {
   best: number;
@@ -43,4 +46,51 @@ export function renderCardScore(p: CardProgress): string {
       }</div>`
     : "";
   return `${stars}<span class="challenge-card-best">Best: ${p.best > 0 ? p.best : "—"}</span>`;
+}
+
+/** One tile on a shelf. `attrs` carry its action; `name` is markup. */
+export function renderShelfTile(opts: {
+  attrs: string;
+  name: string;
+  sub: string;
+  picked: boolean;
+  middle?: string;
+  count?: string;
+  cls?: string;
+}): string {
+  return `
+    <button type="button" class="cs-pack${opts.picked ? " selected" : ""}${opts.cls ?? ""}"
+      ${opts.attrs} aria-pressed="${opts.picked}">
+      <span class="cs-pack-head">
+        <span class="cs-pack-name">${opts.name}</span>
+        <span class="cs-pack-band">${opts.sub}</span>
+      </span>
+      ${opts.middle ?? ""}
+      ${opts.count === undefined ? "" : `<span class="cs-pack-count">${opts.count}</span>`}
+    </button>
+  `;
+}
+
+/** A card whose whole face is one button (`open`), with small buttons
+ *  along the bottom. `tag` is markup; `name` is escaped here. */
+export function renderCard(opts: {
+  open: string;
+  tag: string;
+  name: string;
+  difficulty: number;
+  detail: string;
+  mark: string;
+  actions: string;
+  done: boolean;
+}): string {
+  return `
+    <div class="challenge-card cs-ccard${opts.done ? " completed" : ""}">
+      <span class="challenge-card-id cs-ccard-tag">${opts.tag}</span>
+      <button type="button" class="challenge-card-name cs-ccard-open" ${opts.open}>${escapeHtml(opts.name)}</button>
+      ${renderDifficulty(opts.difficulty)}
+      ${opts.detail}
+      ${opts.mark}
+      <div class="cs-ccard-actions">${opts.actions}</div>
+    </div>
+  `;
 }

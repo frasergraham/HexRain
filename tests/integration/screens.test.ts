@@ -196,6 +196,26 @@ describe("DOM smoke per screen", () => {
     expect(overlay.querySelector('[data-action="daily-share"]')).toBeNull();
   });
 
+  it("endless game over says whether the run beat the best, whatever is picked next", async () => {
+    const { overlay, internals } = await bootGame();
+    const g = internals as unknown as { endGame(): void; score: number; best: number };
+    const endRun = (score: number) => {
+      clickAction(overlay, "play");
+      g.score = score;
+      g.endGame();
+      return overlay.querySelector(".over-result")!;
+    };
+    expect(endRun(50).textContent).toContain("New best!");
+    expect(endRun(30).textContent).not.toContain("New best!");
+    expect(overlay.textContent).toContain("20 short of your best, 50");
+    expect(endRun(62).textContent).toContain("12 more than your old best, 50");
+    overlay.querySelector<HTMLElement>('[data-difficulty="easy"]')!.click();
+    const panel = overlay.querySelector(".over-result")!;
+    expect(panel.querySelector(".over-score")!.textContent).toBe("62");
+    expect(panel.textContent).toContain("12 more than your old best, 50");
+    expect(overlay.textContent).toContain("No score on Easy yet");
+  });
+
   it("after a challenge there is one way back, and it goes where the run started", async () => {
     const { overlay, internals } = await bootGame();
     for (const finish of ["completeChallenge", "endGame"]) {
@@ -556,15 +576,34 @@ describe("DOM smoke per screen", () => {
 
   it("the community page renders published challenges as cards", () => {
     const render = (over: object) => renderCommunityPacks({
-      shelf: "newest", editorUnlocked: true, readable: true, authored: [], installed: [],
+      shelf: "newest", editorUnlocked: true, readable: true, authored: [], bookmarked: [], copies: new Map(),
       browse: { loaded: true, error: false, challenges: [{ ...stub, name: "<b>x</b>" }] } as never,
       ...over,
     });
     expect(render({})).toContain("&lt;b&gt;x&lt;/b&gt;");
-    expect(render({})).toContain('data-action="community-install"');
+    expect(render({})).toContain('data-action="community-play"');
+    expect(render({})).toContain('data-action="community-bookmark"');
     expect(render({ browse: { loaded: false, error: true, challenges: [] } })).toContain("Try again");
     const offline = render({ readable: false, shelf: "mine" });
     expect(offline).not.toContain('data-shelf="newest"');
+  });
+
+  it("a community challenge plays without a bookmark, and unbookmarking keeps the score", async () => {
+    const { overlay, internals } = await bootGame({ unlocked: true });
+    const { listCustomChallenges, saveCustomChallengeRun } = await import("../../src/customChallenges");
+    const copy = () => listCustomChallenges().find((c) => c.installedFrom === "pub-stub");
+    internals.communityChallenges = [stub];
+    await internals.openSingleChallenge("pub-stub", "challengeSelect");
+    clickAction(overlay, "community-play");
+    expect(internals.state).toBe("challengeIntro");
+    expect(copy()?.bookmarked).toBe(false);
+
+    saveCustomChallengeRun(copy()!.id, 42, 0.5, 1);
+    await internals.openSingleChallenge("pub-stub", "challengeSelect");
+    clickAction(overlay, "community-bookmark");
+    expect(copy()?.bookmarked).toBe(true);
+    clickAction(overlay, "community-bookmark");
+    expect(copy()).toMatchObject({ bookmarked: false, best: 42 });
   });
 
   it("a community challenge opens on its own screen and Back returns", async () => {

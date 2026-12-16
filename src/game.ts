@@ -65,6 +65,7 @@ import {
 import {
   createCustomChallenge,
   deleteCustomChallenge,
+  findCustomByPublishedRecord,
   getCustomChallenge,
   isCustomChallenge,
   listCustomChallenges,
@@ -94,7 +95,8 @@ import {
 import {
   fetchCommunityChallenge,
   hasUpvoted as cloudHasUpvoted,
-  installCommunity,
+  bookmarkCommunity,
+  communityCopy,
   isCloudReady,
   isCommunityReadable,
   publishChallenge as cloudPublish,
@@ -180,13 +182,13 @@ import { Achievements, HomeSettings, Learn, type HomeSheet } from "./ui/screens/
 import type { HomeTab } from "./ui/components/homeChrome";
 import { bindHomeSwipe } from "./ui/homeSwipe";
 import { bindStripPull } from "./ui/stripPull";
-import { GameOver } from "./ui/screens/gameOver";
+import { GameOver, type GameOverProps } from "./ui/screens/gameOver";
 import { LeaderboardSheet, type LeaderboardRow, type LeaderboardYouRow } from "./ui/screens/leaderboardSheet";
 import { ReportSheet } from "./ui/screens/reportSheet";
 import { SingleChallenge } from "./ui/screens/singleChallenge";
 import { isBrowseShelf, pickCommunityShelf } from "./ui/screens/communityPacks";
 import { renderChallengeSelect as renderChallengeSelectView } from "./ui/screens/challengeSelect";
-import { renderEditorHome as renderEditorHomeView } from "./ui/screens/editorHome";
+import { renderEditorHome as renderEditorHomeView, type EditorPage } from "./ui/screens/editorHome";
 import { renderSettingsDialog as renderSettingsDialogView } from "./ui/screens/settingsDialog";
 import { renderWaveDialog as renderWaveDialogView } from "./ui/screens/waveDialog";
 import { renderCustomWaveDialog as renderCustomWaveDialogView } from "./ui/screens/customWaveDialog";
@@ -245,6 +247,12 @@ const HEX_SIZE_BASE = 22;
 
 const DIFFICULTY_STORAGE_KEY = STORAGE_KEYS.difficulty;
 const DIFFICULTY_DEFAULT: Difficulty = "medium";
+const DIFFICULTY_NAMES: Record<Difficulty, string> = {
+  easy: "Easy",
+  medium: "Medium",
+  hard: "Hard",
+  hardcore: "Painful",
+};
 const HIGH_SCORE_KEY_PREFIX = STORAGE_KEYS.highScorePrefix;
 
 // Hardcore difficulty: locked by default. Unlocks organically when the
@@ -1205,12 +1213,12 @@ export class Game {
         if (rn) void this.openSingleChallenge(rn, "challengeSelect");
         return;
       }
-      // Community: install / play / upvote / leaderboard / report.
-      const communityInstallBtn = target?.closest('button[data-action="community-install"]') as HTMLButtonElement | null;
-      if (communityInstallBtn) {
+      // Community: bookmark / play / upvote / leaderboard / report.
+      const communityBookmarkBtn = target?.closest('button[data-action="community-bookmark"]') as HTMLButtonElement | null;
+      if (communityBookmarkBtn) {
         playSfx("click");
-        const rn = communityInstallBtn.dataset.recordName;
-        if (rn) void this.handleCommunityInstall(rn);
+        const rn = communityBookmarkBtn.dataset.recordName;
+        if (rn) this.handleCommunityBookmark(rn);
         return;
       }
       const communityPlayBtn = target?.closest('button[data-action="community-play"]') as HTMLButtonElement | null;
@@ -1461,7 +1469,7 @@ export class Game {
         if (c) void this.unpublishCustomChallenge(c);
         return;
       }
-      // PLAY button on an Installed Challenges row in challenge select.
+      // A bookmarked card on the Community page.
       // Routes through playCustomChallenge so the seed survives
       // restarts and the existing custom-challenge endgame plumbing
       // (including community leaderboard write) fires.
@@ -1473,29 +1481,6 @@ export class Game {
         if (c) {
           this.customReturnTo = "challengeSelect";
           this.openChallengeIntro(toChallengeDef(c));
-        }
-        return;
-      }
-      // UNINSTALL on an Installed Challenges row (revealed by swipe).
-      // Different copy from DELETE because the user can re-install
-      // any time from the Community list — best/stars are lost on
-      // uninstall though, so the dialog warns about that.
-      const installedUninstallBtn = target?.closest('button[data-action="installed-uninstall"]') as HTMLButtonElement | null;
-      if (installedUninstallBtn) {
-        playSfx("click");
-        const id = installedUninstallBtn.dataset.customId;
-        if (!id) return;
-        const c = getCustomChallenge(id);
-        if (!c) return;
-        const confirmed = window.confirm(
-          `Uninstall "${c.name}"?\n\nIt'll be removed from your Installed list. Your local best score and stars on this challenge will be lost. The challenge stays in the Community list and you can reinstall any time.`,
-        );
-        if (confirmed) {
-          deleteCustomChallenge(id);
-          this.swipeOpenId = null;
-          if (this.state === "challengeSelect") this.renderChallengeSelect();
-        } else {
-          this.closeSwipeRow();
         }
         return;
       }
@@ -1512,7 +1497,6 @@ export class Game {
         // user must UNPUBLISH first. UI shouldn't even surface DELETE
         // for these, but guard the handler too.
         if (c.publishedRecordName) {
-          this.closeSwipeRow();
           window.alert(
             `"${c.name}" is published. Unpublish it first, then you can delete the local copy.`,
           );
@@ -1523,13 +1507,19 @@ export class Game {
         );
         if (confirmed) {
           deleteCustomChallenge(id);
-          this.swipeOpenId = null;
           if (this.state === "editorHome") this.renderEditorHome();
           else if (this.state === "challengeSelect") this.renderChallengeSelect();
-        } else {
-          // Snap the row back closed.
-          this.closeSwipeRow();
         }
+        return;
+      }
+      // Editor home: My challenges / Remix, and the pack to remix from.
+      const editorPageBtn = target?.closest('button[data-action="editor-page"], button[data-action="editor-source"]') as HTMLButtonElement | null;
+      if (editorPageBtn) {
+        playSfx("click");
+        const { page, source } = editorPageBtn.dataset;
+        if (page) this.editorPage = page === "remix" ? "remix" : "mine";
+        if (source) this.editorSource = source;
+        this.renderEditorHome();
         return;
       }
       // Editor home: REMIX on a roster row clones it into My Challenges
@@ -1925,8 +1915,7 @@ export class Game {
       const editorWaveRow = target?.closest(".editor-wave-row") as HTMLElement | null;
       if (
         editorWaveRow &&
-        !target?.closest(".editor-row-btn") &&
-        !target?.closest(".editor-drag-handle") &&
+        !target?.closest("button") &&
         this.state === "editorEdit"
       ) {
         const idx = parseInt(editorWaveRow.dataset.waveIdx ?? "-1", 10);
@@ -2067,74 +2056,6 @@ export class Game {
 
     bindHomeSwipe(this.overlay);
     bindStripPull(this.overlay);
-
-    // Swipe-to-delete on editor home rows. Pointer events cover both
-    // touch and mouse so trackpad/desktop testing works the same way.
-    // We attach to the overlay (delegated) so re-renders don't have to
-    // re-wire individual rows.
-    this.overlay.addEventListener("pointerdown", (e) => {
-      const swipe = (e.target as HTMLElement | null)?.closest(".editor-home-row-swipe") as HTMLElement | null;
-      if (!swipe) return;
-      // Don't start a new drag from a tap on the revealed DELETE button
-      // — the click handler above takes that path.
-      if ((e.target as HTMLElement)?.closest('[data-action="editor-delete"]')) return;
-      // Tapping inside an unrelated open row should close that row first
-      // (one row open at a time). Don't begin a new drag in that case.
-      if (this.swipeOpenId && this.swipeOpenId !== swipe.dataset.swipeId) {
-        this.closeSwipeRow();
-        return;
-      }
-      this.swipeId = swipe.dataset.swipeId ?? null;
-      this.swipeStartX = e.clientX;
-      this.swipeStartY = e.clientY;
-      this.swipeAxisLocked = "none";
-    });
-    this.overlay.addEventListener("pointermove", (e) => {
-      if (!this.swipeId) return;
-      const dx = e.clientX - this.swipeStartX;
-      const dy = e.clientY - this.swipeStartY;
-      if (this.swipeAxisLocked === "none") {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) < Game.SWIPE_AXIS_THRESHOLD_PX) return;
-        this.swipeAxisLocked = Math.abs(dx) > Math.abs(dy) ? "horizontal" : "vertical";
-      }
-      if (this.swipeAxisLocked !== "horizontal") return;
-      // Compute the visible offset, clamped so the row never travels
-      // right of resting position and never further left than the
-      // reveal width (no overscroll).
-      const base = this.swipeOpenId === this.swipeId ? -Game.SWIPE_REVEAL_PX : 0;
-      const offset = Math.min(0, Math.max(-Game.SWIPE_REVEAL_PX, base + dx));
-      const swipe = this.overlay.querySelector<HTMLElement>(`.editor-home-row-swipe[data-swipe-id="${cssAttrEscape(this.swipeId)}"]`);
-      const row = swipe?.querySelector<HTMLElement>(".editor-home-row");
-      if (row) row.style.transform = `translateX(${offset}px)`;
-      e.preventDefault();
-    }, { passive: false });
-    const finishSwipe = (e: PointerEvent) => {
-      if (!this.swipeId) return;
-      const id = this.swipeId;
-      this.swipeId = null;
-      if (this.swipeAxisLocked !== "horizontal") return;
-      const dx = e.clientX - this.swipeStartX;
-      const wasOpen = this.swipeOpenId === id;
-      const totalOffset = (wasOpen ? -Game.SWIPE_REVEAL_PX : 0) + dx;
-      // Snap open if the row crossed the half-reveal threshold; otherwise close.
-      const shouldOpen = totalOffset < -Game.SWIPE_REVEAL_PX / 2;
-      const swipe = this.overlay.querySelector<HTMLElement>(`.editor-home-row-swipe[data-swipe-id="${cssAttrEscape(id)}"]`);
-      const row = swipe?.querySelector<HTMLElement>(".editor-home-row");
-      if (row) {
-        row.style.transition = "transform 160ms ease-out";
-        row.style.transform = `translateX(${shouldOpen ? -Game.SWIPE_REVEAL_PX : 0}px)`;
-        // Drop the transition once the snap finishes so the next drag
-        // is responsive (no easing during pointermove).
-        setTimeout(() => { if (row) row.style.transition = ""; }, 200);
-      }
-      // If we just opened a different row, close the previously open one.
-      if (shouldOpen && this.swipeOpenId && this.swipeOpenId !== id) {
-        this.closeSwipeRow();
-      }
-      this.swipeOpenId = shouldOpen ? id : null;
-    };
-    this.overlay.addEventListener("pointerup", finishSwipe);
-    this.overlay.addEventListener("pointercancel", finishSwipe);
 
     this.debugEnabled =
       new URLSearchParams(window.location.search).get("debug") === "1";
@@ -2437,18 +2358,10 @@ export class Game {
   private debugRun = false;
   private debugEnabled = false;
 
-  // Swipe-to-delete state for the editor home list. At most one row can
-  // be open at a time. `swipeOpenId` is the data-swipe-id of the row
-  // currently translated; `swipeStartX/Y` and `swipeId` track an
-  // in-progress drag. swipeAxisLocked flips to "horizontal" once the
-  // user has moved enough horizontally to commit (suppresses page scroll).
-  private swipeOpenId: string | null = null;
-  private swipeId: string | null = null;
-  private swipeStartX = 0;
-  private swipeStartY = 0;
-  private swipeAxisLocked: "none" | "horizontal" | "vertical" = "none";
-  private static readonly SWIPE_REVEAL_PX = 96;
-  private static readonly SWIPE_AXIS_THRESHOLD_PX = 8;
+  // Editor home: which page is showing, and the pack picked on Remix.
+  private editorPage: EditorPage = "mine";
+  private editorSource = "1";
+
   // Last "start at N" the player picked from the debug dropdown, so the
   // PLAY AGAIN button on game-over can resume from the same score.
   private debugStartScore = 0;
@@ -2853,7 +2766,6 @@ export class Game {
     this.editorSelectedWaveIdx = 0;
     this.editorDialog = null;
     this.editorDialogWaveIdx = null;
-    this.swipeOpenId = null;
     this.setScoreVisible(false);
     this.setPauseButtonVisible(false);
     this.setHudVisible(false);
@@ -2864,6 +2776,7 @@ export class Game {
   }
 
   private closeEditorHome(): void {
+    this.editorPage = "mine";
     this.editingCustom = null;
     this.editorDialog = null;
     this.editorDialogWaveIdx = null;
@@ -2904,18 +2817,24 @@ export class Game {
     // whatever's actually live (override or hardcoded), not stale source.
     const effectiveRoster = getEffectiveChallenges();
     const remixRoster = effectiveRoster.filter((def) => unlockedSet.has(def.block));
-    const remixCommunity = allCustoms.filter((c) => !!c.installedFrom && !c.publishedRecordName);
+    const remixCommunity = allCustoms.filter((c) => !!c.bookmarked && !c.publishedRecordName);
     // EDIT-on-official is admin-only — gated to debug mode AND the web
     // build (no point editing-then-dumping JSON inside the iOS WebView,
     // and the admin tool runs in node). isCloudKitAvailable() is the
     // simplest proxy for "we're on iOS native"; invert it for web.
     const showEditOfficial = this.debugEnabled && !isCloudKitAvailable();
+    const shownPage = this.overlay.querySelector<HTMLElement>(".editor-home .cs-page.on")?.dataset.page;
+    const scrollY = shownPage === this.editorPage ? this.overlay.scrollTop : 0;
     this.overlay.innerHTML = renderEditorHomeView({
+      page: this.editorPage,
+      source: this.editorSource,
       authoredCustoms,
       remixRoster,
       remixCommunity,
       showEditOfficial,
     });
+    this.overlay.scrollTop = scrollY;
+    this.centreShelf();
   }
 
   // Admin: open (or create) a workbench copy of a roster challenge.
@@ -2995,6 +2914,8 @@ export class Game {
   }
 
   private openEditorEdit(custom: CustomChallenge): void {
+    // Back from a fresh remix lands where the new copy is.
+    this.editorPage = "mine";
     this.editingCustom = { ...custom, effects: { ...custom.effects }, stars: { ...custom.stars }, waves: [...custom.waves] };
     this.editorSelectedWaveIdx = 0;
     this.editorDialog = null;
@@ -4266,7 +4187,7 @@ export class Game {
     const isUpdate = !!custom.publishedRecordName;
     const verb = isUpdate ? "Update your published challenge" : "Publish to Community";
     const disclaimer = isUpdate
-      ? "Your name and the new content will replace the previous version for everyone who has installed it. Their best scores will be kept."
+      ? "Your name and the new content will replace the previous version for everyone who plays it. Their best scores will be kept."
       : "Your Game Center display name and this challenge will be visible to other players. Inappropriate names can be reported and removed.";
     if (!window.confirm(`${verb}?\n\n${disclaimer}`)) return;
 
@@ -4291,30 +4212,14 @@ export class Game {
     this.communityLoaded = false;
   }
 
-  // Snap any currently-open swipe row back to its resting position.
-  // No-op if nothing is open. Used when cancelling a delete confirm,
-  // tapping outside the open row, or re-rendering the editor home.
-  private closeSwipeRow(): void {
-    if (!this.swipeOpenId) return;
-    const swipe = this.overlay.querySelector<HTMLElement>(`.editor-home-row-swipe[data-swipe-id="${cssAttrEscape(this.swipeOpenId)}"]`);
-    const row = swipe?.querySelector<HTMLElement>(".editor-home-row");
-    if (row) {
-      row.style.transition = "transform 160ms ease-out";
-      row.style.transform = "translateX(0)";
-      setTimeout(() => { if (row) row.style.transition = ""; }, 200);
-    }
-    this.swipeOpenId = null;
-  }
-
   private async unpublishCustomChallenge(custom: CustomChallenge): Promise<void> {
     if (!custom.publishedRecordName) return;
-    if (!window.confirm(`Unpublish "${custom.name}"?\n\nIt will be removed from the Community list. Players who have already installed it keep their copies.`)) return;
+    if (!window.confirm(`Unpublish "${custom.name}"?\n\nIt will be removed from the Community list. Players who have bookmarked it keep their copies.`)) return;
     const ok = await unpublishChallenge(custom);
     if (!ok) {
       window.alert("Couldn't unpublish. Try again later.");
       return;
     }
-    this.swipeOpenId = null;
     if (this.state === "editorHome") this.renderEditorHome();
     else if (this.state === "challengeSelect") this.renderChallengeSelect();
     this.communityLoaded = false;
@@ -4381,13 +4286,21 @@ export class Game {
     this.maybeShowControlsHint();
   }
 
+  private centreShelf(): void {
+    const picked = this.overlay.querySelector<HTMLElement>(".cs-tile.selected, .cs-pack.selected");
+    const rail = picked?.parentElement;
+    if (picked && rail) {
+      rail.scrollLeft = picked.offsetLeft - (rail.clientWidth - picked.offsetWidth) / 2;
+    }
+  }
+
   private renderChallengeSelect(): void {
     const progress = loadChallengeProgress();
     const allCustoms = listCustomChallenges();
     // Authored = mine to edit. publishedRecordName means I'm the author
     // even if installedFrom is somehow set (defense vs. own-install).
     const authoredCustoms = allCustoms.filter((c) => !c.installedFrom || !!c.publishedRecordName);
-    const installedCustoms = allCustoms.filter((c) => !!c.installedFrom && !c.publishedRecordName);
+    const bookmarked = allCustoms.filter((c) => !!c.bookmarked && !c.publishedRecordName);
     const packsPage = loadString(STORAGE_KEYS.packsPage, "official") === "community" ? "community" : "official";
     const readable = isCommunityReadable();
     const shelf = pickCommunityShelf(
@@ -4431,7 +4344,11 @@ export class Game {
         editorUnlocked: this.isEditorUnlocked(),
         readable,
         authored: authoredCustoms,
-        installed: installedCustoms,
+        bookmarked,
+        copies: new Map(allCustoms.flatMap((c) => {
+          const rn = c.publishedRecordName ?? c.installedFrom;
+          return rn ? [[rn, c] as const] : [];
+        })),
         browse: {
           loaded: this.communityLoaded,
           error: this.communityError !== null,
@@ -4448,11 +4365,7 @@ export class Game {
     if (this.dailyLeaderboard) this.renderDailyLeaderboard();
     // The strip and the shelf scroll sideways; a re-render rebuilds
     // them at scrollLeft 0, so put the selected tile back in view.
-    const picked = this.overlay.querySelector<HTMLElement>(".cs-tile.selected, .cs-pack.selected");
-    const rail = picked?.parentElement;
-    if (picked && rail) {
-      rail.scrollLeft = picked.offsetLeft - (rail.clientWidth - picked.offsetWidth) / 2;
-    }
+    this.centreShelf();
     // Only a browse shelf needs the network. A failed load waits for
     // "Try again" instead of retrying on every render.
     if (
@@ -4603,7 +4516,8 @@ export class Game {
       shared: sheet.origin === "menu",
       challenge: sheet.challenge,
       error: sheet.error,
-      installed: !!listCustomChallenges().find((c) => c.installedFrom === recordName),
+      bookmarked: !!findCustomByPublishedRecord(recordName)?.bookmarked,
+      own: !!findCustomByPublishedRecord(recordName)?.publishedRecordName,
       upvoted: this.upvoteCache.has(recordName),
       showAuthedActions: isCloudKitAvailable(),
       // Per-card leaderboard moved to the challenge intro screen,
@@ -4664,25 +4578,23 @@ export class Game {
     return null;
   }
 
-  private async handleCommunityInstall(recordName: string): Promise<void> {
+  private handleCommunityBookmark(recordName: string): void {
     const p = this.findPublishedChallenge(recordName);
-    if (!p) return;
-    const installed = await installCommunity(p);
-    if (!installed) {
-      window.alert("Couldn't install. Check iCloud connectivity and try again.");
-      return;
-    }
-    if (this.state === "challengeSelect") this.renderChallengeSelect();
-    if (this.state === "communitySingle") this.renderSingleChallenge();
+    const copy = p ? communityCopy(p) : findCustomByPublishedRecord(recordName);
+    if (!copy) return;
+    const on = !copy.bookmarked;
+    bookmarkCommunity(copy, on);
+    if (p) p.installCount = Math.max(0, p.installCount + (on ? 1 : -1));
+    this.rerenderForCommunityState();
   }
 
   private handleCommunityPlay(recordName: string): void {
-    const local = listCustomChallenges().find((c) => c.installedFrom === recordName);
-    if (!local) return;
-    // Coming in from a community/installed card → BACK from a custom
-    // run lands on challenge select, not the editor.
+    const p = this.findPublishedChallenge(recordName);
+    const copy = p ? communityCopy(p) : findCustomByPublishedRecord(recordName);
+    if (!copy) return;
+    // BACK from the run lands on the Community page, not the editor.
     this.customReturnTo = "challengeSelect";
-    this.openChallengeIntro(toChallengeDef(local));
+    this.openChallengeIntro(toChallengeDef(copy));
   }
 
   // Fork a published challenge into the user's own My Challenges as an
@@ -5394,6 +5306,11 @@ export class Game {
 
   // difficultyButtonsHtml inlined into the GameOver screen template.
 
+  /** The endless run that just ended, as the game-over screen shows it.
+   *  Kept because the picker there can change `difficulty` and `best`. */
+  private endlessRun = { difficulty: "medium" as Difficulty, previousBest: 0, isNewBest: false, shown: true };
+  private stopScoreCount: (() => void) | null = null;
+
   private renderGameOver(): void {
     if (this.gameMode === "challenge" && this.activeChallenge) {
       const def = this.activeChallenge;
@@ -5414,12 +5331,26 @@ export class Game {
       this.overlay.classList.remove("hidden");
       return;
     }
-    this.overlay.innerHTML = GameOver.render({
+    const run = this.endlessRun;
+    const props: GameOverProps = {
       mode: "endless",
       score: this.score,
-      best: this.best,
-    });
+      endless: {
+        difficulty: DIFFICULTY_NAMES[run.difficulty],
+        previousBest: run.previousBest,
+        isNewBest: run.isNewBest,
+        animate: !run.shown,
+        nextBest: run.difficulty === this.difficulty
+          ? undefined
+          : { difficulty: DIFFICULTY_NAMES[this.difficulty], best: this.best },
+      },
+      onNewBest: () => playSfx("coin"),
+    };
+    run.shown = true;
+    this.stopScoreCount?.();
+    this.overlay.innerHTML = GameOver.render(props);
     this.overlay.classList.remove("hidden");
+    this.stopScoreCount = GameOver.bind?.(this.overlay, props) ?? null;
     this.renderAchievementBadges();
     this.refreshDifficultyButtons();
     this.refreshLeaderboardMenuButton();
@@ -8186,13 +8117,7 @@ export class Game {
     if (valueEl) valueEl.textContent = text;
     const labelEl = document.getElementById("menuBestDifficulty");
     if (labelEl) {
-      const labels: Record<Difficulty, string> = {
-        easy: "EASY",
-        medium: "MEDIUM",
-        hard: "HARD",
-        hardcore: "PAINFUL",
-      };
-      labelEl.textContent = labels[this.difficulty];
+      labelEl.textContent = DIFFICULTY_NAMES[this.difficulty].toUpperCase();
     }
   }
 
@@ -8203,9 +8128,8 @@ export class Game {
     saveString(DIFFICULTY_STORAGE_KEY, d);
     this.best = this.loadBestFor(d);
     this.syncBestDisplays();
-    // The gameover overlay bakes "Best {n}" into its innerHTML; re-render
-    // so it picks up the new difficulty's high score without the player
-    // having to play and die again to see it update.
+    // The game-over screen names the picked difficulty's best when it
+    // isn't the one just played.
     if (this.state === "gameover") this.renderGameOver();
     else this.refreshDifficultyButtons();
   }
@@ -8733,12 +8657,16 @@ export class Game {
     if (this.gameMode === "challenge") {
       // Challenge runs bank into per-challenge best, not the endless leaderboard.
       this.endChallengeRun();
-    } else if (!this.debugRun && this.score > this.best) {
+    } else {
       // Don't bank a new high score for runs that started above 0 — those
       // are debug "skip-ahead" runs and the score isn't earned cleanly.
-      this.best = this.score;
-      this.saveBestFor(this.difficulty, this.best);
-      this.syncBestDisplays();
+      const isNewBest = !this.debugRun && this.score > this.best;
+      this.endlessRun = { difficulty: this.difficulty, previousBest: this.best, isNewBest, shown: false };
+      if (isNewBest) {
+        this.best = this.score;
+        this.saveBestFor(this.difficulty, this.best);
+        this.syncBestDisplays();
+      }
     }
     if (this.gameMode === "endless" && !this.debugRun) trackPlayEnd(this.difficulty, this.score);
     if (this.gameMode === "endless") void gcSubmitScore(this.score, this.difficulty);
@@ -9264,15 +9192,6 @@ function clampRound(v: number, min: number, max: number, step: number): number {
   // Avoid float jitter — snap to step's decimal precision.
   const decimals = Math.max(0, -Math.floor(Math.log10(step)));
   return Number(snapped.toFixed(decimals));
-}
-
-// Escape a string for safe inclusion inside a `[attr="..."]`
-// CSS attribute selector. Only `\` and `"` need escaping per the
-// CSS spec; we encode them as the spec's `\HEX ` form so any value
-// (including custom-challenge ids that contain `:` or hex digits)
-// can be looked up via querySelector without selector parse errors.
-function cssAttrEscape(s: string): string {
-  return s.replace(/["\\]/g, (ch) => `\\${ch.charCodeAt(0).toString(16)} `);
 }
 
 // escapeHtml moved to src/ui/escape.ts in Phase 2.

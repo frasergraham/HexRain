@@ -84,6 +84,10 @@ export interface CustomChallenge {
   /** Display name of the original author, captured at install time so
    *  the community card can credit them without an extra fetch. */
   installedAuthorName?: string;
+  /** Community copies only: on the player's Bookmarked shelf. Playing one
+   *  makes a copy too (it holds the best score), with this false. Copies
+   *  from before bookmarks have no value and count as bookmarked. */
+  bookmarked?: boolean;
 }
 
 export interface CustomChallengeStore {
@@ -196,6 +200,7 @@ function fillDefaults(c: Partial<CustomChallenge>): CustomChallenge {
     installedAuthorName: typeof c.installedAuthorName === "string" && c.installedAuthorName.length > 0
       ? c.installedAuthorName
       : undefined,
+    bookmarked: c.installedFrom ? c.bookmarked !== false : undefined,
   };
 }
 
@@ -308,6 +313,15 @@ export function upsertCustomChallenge(c: CustomChallenge): CustomChallenge {
   else store.challenges.push(merged);
   saveStore(store);
   return merged;
+}
+
+export function setBookmarked(id: string, on: boolean): void {
+  const store = loadCustomChallenges();
+  const c = store.challenges.find((x) => x.id === id);
+  if (!c?.installedFrom || c.bookmarked === on) return;
+  c.bookmarked = on;
+  c.updatedAt = Date.now();
+  saveStore(store);
 }
 
 export function deleteCustomChallenge(id: string): void {

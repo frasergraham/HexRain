@@ -6,13 +6,30 @@ import { renderResultActions } from "../components/resultActions";
 import { escapeHtml } from "../escape";
 import type { Screen } from "../Screen";
 
+export interface EndlessResult {
+  /** The difficulty the run was played on. */
+  difficulty: string;
+  /** The best on that difficulty before this run. */
+  previousBest: number;
+  isNewBest: boolean;
+  /** False on a re-render: the score has already been counted up. */
+  animate: boolean;
+  /** Set when the picker is on another difficulty than the run's. */
+  nextBest?: { difficulty: string; best: number };
+}
+
 export interface GameOverProps {
   /** "challenge" → render the per-challenge gameover with %, name, id.
-   *  "endless"   → render the regular wreckage gameover with difficulty
-   *                buttons + achievements section. */
+   *  "endless"   → the run's score against the player's best, then the
+   *                difficulty buttons and achievements. */
   mode: "challenge" | "endless";
   score: number;
-  best: number;
+  /** Challenge mode's best; endless has its own in `endless`. */
+  best?: number;
+  /** Set when mode === "endless". */
+  endless?: EndlessResult;
+  /** Called when the count passes the old best. */
+  onNewBest?: () => void;
   /** Set when mode === "challenge". */
   challengeName?: string;
   challengeId?: string;
@@ -56,24 +73,87 @@ export const GameOver: Screen<GameOverProps> = {
           <h1>GAME OVER</h1>
           <p class="tagline">${tagline}</p>
           <div class="${pctCls}">${pct}%</div>
-          <p class="tagline">Score ${props.score} · Best ${props.best}</p>
+          <p class="tagline">Score ${props.score} · Best ${props.best ?? 0}</p>
           ${renderResultActions({ playLabel: "RETRY", canShare: props.canShare, canShowLeaderboard: props.canShowLeaderboard })}
         </div>
       `;
     }
-    return `
-      <h1>GAME OVER</h1>
-      <p class="tagline">Score ${props.score} &middot; Best ${props.best}</p>
-      <div class="play-group">
-        ${DIFFICULTY_BUTTONS_HTML}
-        <button type="button" class="play-btn" data-action="play">PLAY AGAIN</button>
-        <button type="button" class="play-btn play-btn-tertiary" data-action="open-endless-leaderboard" hidden>LEADERBOARD</button>
-      </div>
-      <button type="button" class="challenge-back" data-action="challenge-menu">Main menu</button>
+    return props.endless ? renderEndless(props.score, props.endless) : "";
+  },
+  // Count the score up from 0, with the bar filling beside it. A new best
+  // turns gold at the moment the count passes the old one.
+  bind(root, { score, endless, onNewBest }) {
+    const el = root.querySelector<HTMLElement>(".over-score");
+    const fill = root.querySelector<HTMLElement>(".over-fill");
+    const panel = root.querySelector<HTMLElement>(".over-result");
+    if (!endless?.animate || !el || !fill || !panel || score <= 0) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const { isNewBest, previousBest } = endless;
+    const full = parseFloat(fill.style.width);
+    const duration = Math.min(1600, 700 + score * 4);
+    panel.classList.add("counting");
+    let beaten = false;
+    let start = 0;
+    let frame = 0;
+    const step = (now: number) => {
+      // Something else took over the overlay (Play again, the menu).
+      if (!el.isConnected) return;
+      start ||= now;
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - (1 - t) ** 3;
+      const shown = t === 1 ? score : Math.floor(score * eased);
+      el.textContent = String(shown);
+      fill.style.width = `${full * eased}%`;
+      if (isNewBest && !beaten && shown > previousBest) {
+        beaten = true;
+        panel.classList.remove("counting");
+        panel.classList.add("beaten");
+        onNewBest?.();
+      }
+      if (t < 1) frame = requestAnimationFrame(step);
+      else panel.classList.remove("counting");
+    };
+    el.textContent = "0";
+    fill.style.width = "0%";
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  },
+};
+
+function renderEndless(score: number, run: EndlessResult): string {
+  const { difficulty, previousBest, isNewBest, nextBest } = run;
+  const note = isNewBest
+    ? previousBest > 0 ? `${score - previousBest} more than your old best, ${previousBest}` : "Your first score to beat"
+    : score === previousBest && score > 0 ? "Level with your best"
+    : previousBest > score ? `${previousBest - score} short of your best, ${previousBest}`
+    : "";
+  // The bar runs to whichever is higher, with a tick where the old best was.
+  const top = Math.max(score, previousBest, 1);
+  const tick = isNewBest && previousBest > 0
+    ? `<span class="over-tick" style="left:${((previousBest / top) * 100).toFixed(1)}%"></span>`
+    : "";
+  return `
+    <div class="cs home-endless endless-over">
+      <section class="over-result${isNewBest ? " best" : ""}">
+        <h1>Game over · ${escapeHtml(difficulty)}</h1>
+        <div class="over-score" role="img" aria-label="Score ${score}">${score}</div>
+        ${isNewBest ? '<div class="over-badge">New best!</div>' : ""}
+        <div class="over-bar" aria-hidden="true">
+          <span class="over-fill" style="width:${((score / top) * 100).toFixed(1)}%"></span>${tick}
+        </div>
+        ${note ? `<p class="over-note">${note}</p>` : ""}
+      </section>
+      ${DIFFICULTY_BUTTONS_HTML}
+      ${nextBest ? `<p class="over-note">${nextBest.best > 0
+        ? `Best on ${escapeHtml(nextBest.difficulty)}: ${nextBest.best}`
+        : `No score on ${escapeHtml(nextBest.difficulty)} yet`}</p>` : ""}
+      <button type="button" class="cs-play" data-action="play">Play again</button>
+      <button type="button" class="cs-play quiet" data-action="open-endless-leaderboard" hidden>Leaderboard</button>
+      <button type="button" class="result-back" data-action="challenge-menu">Main menu</button>
       <section class="achievements">
         <h2>Achievements <span id="achievementCount" class="achievement-count" aria-live="polite"></span></h2>
         <div id="achievementBadges" class="achievement-badges" aria-label="Earned achievements"></div>
       </section>
-    `;
-  },
-};
+    </div>
+  `;
+}

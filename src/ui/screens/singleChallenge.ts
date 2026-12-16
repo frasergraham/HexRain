@@ -1,13 +1,13 @@
 // Deep-link single-challenge view — what a recipient lands on after
 // tapping a shared `https://hexrain.xyz/?challenge=...` URL. One
-// big card with full action stack (PLAY/INSTALL, REMIX, like, board,
+// big card with full action stack (PLAY, bookmark, REMIX, like, board,
 // report, share). Phase 2.
 //
 // Wraps a leaderboardSheet / reportSheet pair via the shared sheet
 // renderers so the modals render on top of this view too.
 
 import { renderDifficulty } from "../components/difficulty";
-import { IOS_SHARE_GLYPH_SVG } from "../components/icons";
+import { bookmarkGlyph, IOS_SHARE_GLYPH_SVG } from "../components/icons";
 import { escapeHtml } from "../escape";
 import { LeaderboardSheet, type LeaderboardSheetProps } from "./leaderboardSheet";
 import { ReportSheet, type ReportSheetProps } from "./reportSheet";
@@ -21,8 +21,10 @@ export interface SingleChallengeProps {
   challenge: PublishedChallenge | null;
   /** When set, render an error state instead of the card. */
   error: string | null;
-  /** True when the player already has a local install of this record. */
-  installed: boolean;
+  /** On the player's Bookmarked shelf. */
+  bookmarked: boolean;
+  /** The player published this one, so there is nothing to bookmark. */
+  own: boolean;
   /** True when the player has upvoted this record. */
   upvoted: boolean;
   /** True when CloudKit user-auth is available (gates like + report). */
@@ -41,9 +43,10 @@ export const SingleChallenge: Screen<SingleChallengeProps> = {
       body = `<div class="challenge-community-status">Loading challenge…</div>`;
     } else {
       const p = props.challenge;
-      const playOrInstall = props.installed
-        ? `<button type="button" class="community-card-btn community-card-btn-play" data-action="community-play" data-record-name="${escapeHtml(p.recordName)}">PLAY</button>`
-        : `<button type="button" class="community-card-btn community-card-btn-install" data-action="community-install" data-record-name="${escapeHtml(p.recordName)}">INSTALL</button>`;
+      const playBtn = `<button type="button" class="community-card-btn community-card-btn-play" data-action="community-play" data-record-name="${escapeHtml(p.recordName)}">PLAY</button>`;
+      const bookmarkBtn = props.own
+        ? ""
+        : `<button type="button" class="community-card-icon-btn${props.bookmarked ? " marked" : ""}" data-action="community-bookmark" data-record-name="${escapeHtml(p.recordName)}" aria-label="Bookmark" aria-pressed="${props.bookmarked}">${bookmarkGlyph(props.bookmarked)}</button>`;
       const likeBtn = props.showAuthedActions
         ? `<button type="button" class="community-card-icon-btn${props.upvoted ? " filled-like" : ""}" data-action="community-upvote" data-record-name="${escapeHtml(p.recordName)}" aria-label="Like">${props.upvoted ? "♥" : "♡"}</button>`
         : "";
@@ -51,9 +54,6 @@ export const SingleChallenge: Screen<SingleChallengeProps> = {
         ? `<button type="button" class="community-card-icon-btn" data-action="community-report" data-record-name="${escapeHtml(p.recordName)}" aria-label="Report">⚑</button>`
         : "";
       const shareBtn = `<button type="button" class="community-card-icon-btn" data-action="community-share" data-record-name="${escapeHtml(p.recordName)}" data-share-name="${escapeHtml(p.name)}" aria-label="Share">${IOS_SHARE_GLYPH_SVG}</button>`;
-      const installedBadge = props.installed
-        ? `<span class="challenge-card-installed">INSTALLED</span>`
-        : "";
       const waveCount = p.waves.length;
       const waveLabel = `${waveCount} ${waveCount === 1 ? "wave" : "waves"}`;
       body = `
@@ -66,16 +66,16 @@ export const SingleChallenge: Screen<SingleChallengeProps> = {
             <span class="challenge-card-waves">${waveLabel}</span>
           </div>
           <div class="challenge-card-stats single-challenge-stats">
-            <span title="Installs">⬇ ${p.installCount}</span>
+            <span title="Bookmarks">${bookmarkGlyph(true)} ${p.installCount}</span>
             <span title="Plays">▶ ${p.playCount}</span>
             <span title="Likes">♥ ${p.upvoteCount}</span>
           </div>
-          ${installedBadge}
           <div class="single-challenge-actions">
             <div class="community-card-top-row">
-              ${playOrInstall}
+              ${playBtn}
             </div>
             <div class="community-card-icon-row">
+              ${bookmarkBtn}
               ${likeBtn}
               ${reportBtn}
               ${shareBtn}

@@ -6,6 +6,7 @@
 
 import { escapeHtml } from "../escape";
 import { helpTipHtml } from "../components/helpTip";
+import { renderTopBar } from "../components/topBar";
 import { angleToCssRotation } from "../components/angles";
 import type { ClusterKind, WallKind } from "../../types";
 
@@ -58,7 +59,7 @@ export function renderCustomWaveDialog(props: CustomWaveDialogProps): string {
         data-action="editor-custom-kind" data-kind="${k}"
         aria-label="${escapeHtml(k)}">
         <canvas class="editor-custom-kind-icon" data-block-icon="${k}" width="36" height="36"></canvas>
-        <span class="editor-custom-kind-label">${escapeHtml(k.toUpperCase())}</span>
+        <span class="editor-custom-kind-label">${escapeHtml(k)}</span>
       </button>
     `;
   }).join("");
@@ -126,19 +127,15 @@ export function renderCustomWaveDialog(props: CustomWaveDialogProps): string {
   return `
     <div class="editor-dialog-backdrop" data-action="editor-dialog-cancel"></div>
     <div class="editor-dialog editor-dialog-custom-wave" role="dialog" aria-label="${titleText}">
-      <div class="editor-dialog-top">
-        <button type="button" class="challenge-back" data-action="editor-dialog-ok">← Save</button>
-        <h2>${escapeHtml(titleText)}</h2>
-        <span style="width:60px"></span>
-      </div>
+      ${renderTopBar("editor-dialog-ok", "Save", titleText)}
       ${optionsHtml}
       <section class="editor-custom-palette">
         <div class="editor-custom-palette-row">${paletteHtml}</div>
       </section>
       ${gridHtml}
       <div class="editor-dialog-actions">
-        <button type="button" class="challenge-back" data-action="editor-dialog-cancel">Cancel</button>
-        <button type="button" class="play-btn" data-action="editor-dialog-ok">${props.isNewWave ? "ADD" : "OK"}</button>
+        <button type="button" class="cs-card-btn" data-action="editor-dialog-cancel">Cancel</button>
+        <button type="button" class="cs-card-btn strong" data-action="editor-dialog-ok">${props.isNewWave ? "Add" : "OK"}</button>
       </div>
     </div>
     ${renderCellPicker(props)}

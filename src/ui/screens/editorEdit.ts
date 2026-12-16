@@ -11,7 +11,7 @@
 
 import { escapeHtml } from "../escape";
 import { checkWaveLine, isCustomShapedWave, parseWaveLine, type ParsedWave } from "../../waveDsl";
-import { helpTipHtml } from "../components/helpTip";
+import { renderTopBar } from "../components/topBar";
 import type { CustomChallenge } from "../../customChallenges";
 
 export interface EditorEditProps {
@@ -32,30 +32,20 @@ export function renderEditorEdit(props: EditorEditProps): string {
   const rows = c.waves.map((line, idx) => renderWaveRow(line, idx, props.selectedWaveIdx)).join("");
 
   return `
-    <div class="editor-edit">
-      <div class="challenge-select-top">
-        <button type="button" class="challenge-back" data-action="editor-edit-back">← Save</button>
-        <span class="challenge-select-title">Edit Challenge</span>
-        <span class="challenge-select-spacer" aria-hidden="true"></span>
-      </div>
-      <button type="button" class="play-btn editor-edit-play-big" data-action="editor-edit-play">PLAY</button>
+    <div class="editor-edit cs">
+      ${renderTopBar("editor-edit-back", "Save", "Edit challenge")}
       <div class="editor-edit-meta">
-        <div class="editor-quick-row">
-          <span class="editor-quick-label">Name${helpTipHtml("name")}</span>
-          <div class="editor-quick-controls">
-            <input class="editor-meta-input" data-editor-field="name" type="text" maxlength="${props.maxNameLen}" value="${escapeHtml(c.name)}" />
-          </div>
-        </div>
-        <button type="button" class="editor-options-btn" data-action="editor-open-settings">
-          <span class="editor-options-icon" aria-hidden="true">⚙</span>
-          <span>Options</span>
-        </button>
+        <input class="editor-input" data-editor-field="name" type="text" aria-label="Name" placeholder="Name" maxlength="${props.maxNameLen}" value="${escapeHtml(c.name)}" />
+        <button type="button" class="cs-card-btn" data-action="editor-open-settings">Options</button>
       </div>
+      <button type="button" class="cs-editor" data-action="editor-edit-play">Play</button>
       <div class="editor-wave-list">
         ${rows}
         <div class="editor-add-wave-row">
-          <button type="button" class="editor-add-wave" data-action="editor-add-wave" ${wavesAtMax ? "disabled" : ""}>${wavesAtMax ? "Maximum 100 waves" : "+ Add Regular Wave"}</button>
-          <button type="button" class="editor-add-wave editor-add-wave-custom" data-action="editor-add-custom-wave" ${wavesAtMax ? "disabled" : ""}>${wavesAtMax ? "" : "+ Add Custom Wave"}</button>
+          ${wavesAtMax
+            ? `<p class="cs-foot">Maximum ${props.maxWaves} waves</p>`
+            : `<button type="button" class="cs-card-btn" data-action="editor-add-wave">+ Wave</button>
+          <button type="button" class="cs-card-btn" data-action="editor-add-custom-wave">+ Custom wave</button>`}
         </div>
       </div>
       ${props.dialogHtml}
@@ -73,38 +63,25 @@ function renderWaveRow(line: string, idx: number, selectedWaveIdx: number): stri
     ? ""
     : `<span class="editor-wave-warn" title="${escapeHtml(check.reason)}" aria-label="Wave invalid">!</span>`;
 
-  let infoHtml: string;
-  if (parsed) {
-    const isCustom = isCustomShapedWave(line);
-    const blocksPer10s = Math.round(10 / parsed.spawnInterval);
-    const countLabel = parsed.countCap !== null && parsed.countCap > 0
-      ? `<span class="editor-wave-info-item"><span class="editor-wave-info-label">×</span>${parsed.countCap}</span>`
-      : "";
-    const customBadge = isCustom
-      ? `<span class="editor-wave-info-item editor-wave-info-custom">CUSTOM</span>`
-      : "";
-    infoHtml = `
-      <div class="editor-wave-info">
-        ${customBadge}
-        <span class="editor-wave-info-item"><span class="editor-wave-info-label">Speed</span>${parsed.baseSpeedMul.toFixed(2)}</span>
-        <span class="editor-wave-info-item"><span class="editor-wave-info-label">Rate</span>${blocksPer10s}/10s</span>
-        ${countLabel}
-      </div>
-    `;
-  } else {
-    infoHtml = `<div class="editor-wave-info editor-wave-info-error">${escapeHtml(check.ok ? "" : check.reason)}</div>`;
-  }
+  const name = `${parsed && isCustomShapedWave(line) ? "Custom wave" : "Wave"} ${idx + 1}`;
+  const info = parsed
+    ? `Speed ${parsed.baseSpeedMul.toFixed(2)}<br>${Math.round(10 / parsed.spawnInterval)}/10s${
+        parsed.countCap !== null && parsed.countCap > 0 ? ` · ×${parsed.countCap}` : ""}`
+    : escapeHtml(check.ok ? "" : check.reason);
 
   return `
     <div class="editor-wave-row${selectedCls}${warnCls}" data-wave-idx="${idx}">
       <button type="button" class="editor-drag-handle" data-action="editor-drag" data-wave-idx="${idx}" aria-label="Drag to reorder">⋮⋮</button>
       <div class="editor-wave-canvas-wrap">
-        ${infoHtml}
         <canvas class="editor-wave-thumb" data-wave-thumb="${idx}"></canvas>
         ${warnBadge}
       </div>
-      <button type="button" class="editor-row-btn editor-row-btn-edit" data-action="editor-open-wave" data-wave-idx="${idx}">EDIT</button>
-      <button type="button" class="editor-row-btn editor-row-btn-delete" data-action="editor-delete-wave" data-wave-idx="${idx}" aria-label="Delete wave">×</button>
+      <div class="editor-wave-info">
+        <span class="editor-wave-name">${name}</span>
+        <span class="editor-wave-detail${parsed ? "" : " error"}">${info}</span>
+      </div>
+      <button type="button" class="cs-card-btn" data-action="editor-open-wave" data-wave-idx="${idx}">Edit</button>
+      <button type="button" class="cs-card-btn icon" data-action="editor-delete-wave" data-wave-idx="${idx}" aria-label="Delete wave">✕</button>
     </div>
   `;
 }
