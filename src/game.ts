@@ -176,7 +176,7 @@ import { UnlockShop } from "./ui/screens/unlockShop";
 import { ChallengeIntro } from "./ui/screens/challengeIntro";
 import { ChallengeComplete } from "./ui/screens/challengeComplete";
 import { GameOver } from "./ui/screens/gameOver";
-import { LeaderboardSheet } from "./ui/screens/leaderboardSheet";
+import { LeaderboardSheet, type LeaderboardRow, type LeaderboardYouRow } from "./ui/screens/leaderboardSheet";
 import { ReportSheet } from "./ui/screens/reportSheet";
 import { SingleChallenge } from "./ui/screens/singleChallenge";
 import { renderCommunityBody as renderCommunityBodyView } from "./ui/screens/communityBody";
@@ -1135,6 +1135,18 @@ export class Game {
         if (this.state === "challengeSelect") this.renderChallengeSelect();
         return;
       }
+      // Daily: LEADERBOARD. The card's button names its day; the one on
+      // the complete / game-over screens means the day just played.
+      const dailyLbBtn = target?.closest('button[data-action="daily-leaderboard"]') as HTMLButtonElement | null;
+      if (dailyLbBtn) {
+        const active = this.activeChallenge;
+        const day = dailyLbBtn.dataset.day
+          ?? (active && isDailyChallenge(active) ? dayOfDailyId(active.id) : undefined);
+        if (!isDay(day)) return;
+        playSfx("click");
+        void this.openDailyLeaderboard(day);
+        return;
+      }
       // Daily: PLAY. Re-checks the lock so a stale button can't open
       // an archive day.
       const dailyPlayBtn = target?.closest('button[data-action="daily-play"]') as HTMLButtonElement | null;
@@ -1318,9 +1330,8 @@ export class Game {
         return;
       }
       // Leaderboard sheet close (backdrop tap or × button).
-      // The endless main-menu modal is the only leaderboard modal
-      // left in the app; the per-challenge panel is inline on the
-      // intro screen.
+      // Two sheets share it: the endless one on the main menu and the
+      // daily one. Other challenges show theirs inline on the intro.
       const closeLbBtn = target?.closest('[data-action="close-leaderboard"]') as HTMLElement | null;
       if (closeLbBtn) {
         const insideSheet = closeLbBtn.classList.contains("modal-backdrop")
@@ -1328,7 +1339,8 @@ export class Game {
           : true;
         if (insideSheet) {
           playSfx("click");
-          this.closeEndlessLeaderboard();
+          if (document.getElementById("dailyLeaderboardHost")) this.closeDailyLeaderboard();
+          else this.closeEndlessLeaderboard();
         }
         return;
       }
@@ -2488,6 +2500,9 @@ export class Game {
     loading: boolean;
     rows: CommunityScore[];
   } | null = null;
+
+  // The daily leaderboard sheet. Null when closed.
+  private dailyLeaderboard: { day: string; loading: boolean; rows: CommunityScore[] } | null = null;
 
   // Cached CloudKit user record name. Resolved lazily on the first
   // leaderboard fetch so the intro panel can mark "this is me" rows
@@ -4250,6 +4265,7 @@ export class Game {
     // Modal state from a prior visit shouldn't carry over — close any
     // open report sheets before re-rendering.
     this.reportSheet = null;
+    this.closeDailyLeaderboard();
     this.renderChallengeSelect();
     this.overlay.classList.remove("hidden");
     // Kick off the StoreKit product fetch the first time the player visits
@@ -4273,6 +4289,7 @@ export class Game {
     // off the new fetch — otherwise a fast PLAY → BACK → another
     // PLAY would briefly show last challenge's rows.
     this.introLeaderboard = null;
+    this.closeDailyLeaderboard();
     this.renderChallengeIntro();
     void this.loadIntroLeaderboard(def);
   }
@@ -4350,6 +4367,7 @@ export class Game {
       reportSheetHtml: this.renderReportSheetHtml(),
     });
     this.overlay.scrollTop = scrollY;
+    if (this.dailyLeaderboard) this.renderDailyLeaderboard();
     // The strip and the shelf scroll sideways; a re-render rebuilds
     // them at scrollLeft 0, so put the selected tile back in view.
     const picked = this.overlay.querySelector<HTMLElement>(".cs-tile.selected, .cs-pack.selected");
@@ -4923,6 +4941,71 @@ export class Game {
     if (this.state === "challengeIntro") this.renderChallengeIntro();
   }
 
+  // CloudKit rows → renderer rows. The local player's row is marked in
+  // place; when they're not in the top N, a YOU row carries their local
+  // best. Match by CK player record name when we have one; fall back to
+  // display-name match for the (rare) pre-auth case.
+  private leaderboardRows(
+    source: CommunityScore[],
+    localBest: number,
+  ): { rows: LeaderboardRow[]; youRow: LeaderboardYouRow | null } {
+    const playerId = this.cloudPlayerId;
+    const playerName = getGameCenterDisplayName() ?? "YOU";
+    const meIndex = source.findIndex((r) =>
+      playerId ? r.playerId === playerId : r.playerName === playerName,
+    );
+    return {
+      rows: source.map((r, i) => ({
+        playerName: r.playerName,
+        score: r.score,
+        attempts: r.attempts,
+        isYou: i === meIndex,
+      })),
+      youRow: meIndex < 0 && localBest > 0 ? { rank: null, score: localBest, playerName } : null,
+    };
+  }
+
+  // One day's leaderboard, as a sheet over the daily card or the
+  // complete / game-over screen.
+  private async openDailyLeaderboard(day: string): Promise<void> {
+    if (!isCommunityReadable()) return;
+    const lb = { day, loading: true, rows: [] as CommunityScore[] };
+    this.dailyLeaderboard = lb;
+    this.renderDailyLeaderboard();
+    if (this.cloudPlayerId === null) this.cloudPlayerId = await getUserRecordName();
+    const rows = await cloudTopScoresByKey(dailyChallenge(day).id, dailyVersion(day), SCORE_TOP_N);
+    // Closed, reopened on another day, or navigated away meanwhile.
+    if (this.dailyLeaderboard !== lb) return;
+    if (!document.getElementById("dailyLeaderboardHost")) {
+      this.dailyLeaderboard = null;
+      return;
+    }
+    lb.rows = rows;
+    lb.loading = false;
+    this.renderDailyLeaderboard();
+  }
+
+  private closeDailyLeaderboard(): void {
+    this.dailyLeaderboard = null;
+    document.getElementById("dailyLeaderboardHost")?.remove();
+  }
+
+  private renderDailyLeaderboard(): void {
+    const lb = this.dailyLeaderboard;
+    document.getElementById("dailyLeaderboardHost")?.remove();
+    if (!lb) return;
+    const best = dailyRecord(loadDailyProgress(), lb.day).best;
+    const host = document.createElement("div");
+    host.id = "dailyLeaderboardHost";
+    host.innerHTML = LeaderboardSheet.render({
+      title: "Daily leaderboard",
+      subtitle: `${dailyChallenge(lb.day).name} · ${formatDayShort(lb.day)}`,
+      loading: lb.loading,
+      ...this.leaderboardRows(lb.rows, lb.loading ? 0 : best),
+    });
+    this.overlay.appendChild(host);
+  }
+
   private openReportDialog(recordName: string): void {
     this.reportSheet = { recordName, reason: "inappropriate_name", note: "" };
     if (this.state === "challengeSelect") this.renderChallengeSelect();
@@ -5008,30 +5091,7 @@ export class Game {
       const matches = lbState
         && lbState.challengeKey === resolved.key
         && lbState.challengeVersion === resolved.version;
-      const playerId = this.cloudPlayerId;
-      const playerName = getGameCenterDisplayName() ?? "YOU";
-      // Mark the local player's row in-place so the renderer can
-      // highlight it and the redundant YOU row below the top-N
-      // collapses. Match by CK player record name when we have one;
-      // fall back to display-name match for the (rare) pre-auth case.
-      const sourceRows = matches ? lbState!.rows : [];
-      const meIndex = sourceRows.findIndex((r) =>
-        playerId ? r.playerId === playerId : r.playerName === playerName,
-      );
-      const rows = sourceRows.map((r, i) => ({
-        playerName: r.playerName,
-        score: r.score,
-        attempts: r.attempts,
-        isYou: i === meIndex,
-      }));
-      // YOU row: only when the player isn't already represented in
-      // top-N AND they have a local best. Use the *higher* of cloud-
-      // visible score (none, since we're not in top-N) and local
-      // best — i.e. just the local best.
-      const localBest = best;
-      const youRow = (matches && meIndex < 0 && localBest > 0)
-        ? { rank: null, score: localBest, playerName }
-        : null;
+      const { rows, youRow } = this.leaderboardRows(matches ? lbState!.rows : [], matches ? best : 0);
       leaderboardProp = {
         loading: !matches || (lbState?.loading ?? true),
         rows,
@@ -5080,6 +5140,7 @@ export class Game {
       earnedStars: awardStars(this.score, thresholds),
       newlyUnlocked,
       canShare: isDaily,
+      canShowLeaderboard: isDaily && isCommunityReadable(),
       onStarPop: (_i: number, earned: boolean) => {
         if (earned) playSfx("impact");
       },
@@ -5310,6 +5371,7 @@ export class Game {
         challengeName: def.name,
         challengeId: isDaily ? formatDayShort(dayOfDailyId(def.id)) : def.id,
         canShare: isDaily,
+        canShowLeaderboard: isDaily && isCommunityReadable(),
         challengeProgress: this.progress,
       });
       this.overlay.classList.remove("hidden");

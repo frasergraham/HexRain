@@ -8,8 +8,23 @@
 // data-action attributes, screens that throw during render, broken
 // `back` paths that orphan the player on the wrong state.
 
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { addDays, todayLocal } from "../../src/daily";
+
+// A reachable leaderboard backend without the network.
+const cloud = vi.hoisted(() => ({ readable: false, topScores: vi.fn() }));
+vi.mock("../../src/cloudSync", async (original) => {
+  const real = await original<typeof import("../../src/cloudSync")>();
+  return {
+    ...real,
+    isCommunityReadable: () => cloud.readable,
+    topScoresByKey: cloud.topScores,
+  };
+});
+beforeEach(() => {
+  cloud.readable = false;
+  cloud.topScores.mockReset().mockResolvedValue([]);
+});
 
 function buildDom(): {
   canvas: HTMLCanvasElement;
@@ -177,6 +192,56 @@ describe("DOM smoke per screen", () => {
     clickAction(overlay, "challenge-go");
     (internals as unknown as { completeChallenge(): void }).completeChallenge();
     expect(overlay.querySelector('[data-action="daily-share"]')).toBeNull();
+  });
+
+  it("daily LEADERBOARD opens from the card and after a run", async () => {
+    cloud.readable = true;
+    cloud.topScores.mockResolvedValue([
+      { playerId: "p1", playerName: "Ada <b>", score: 142, pct: 63, attempts: 2 },
+    ]);
+    const { overlay, internals } = await bootGame();
+    const g = internals as unknown as { openDaily(day: string): void; completeChallenge(): void; endGame(): void };
+    const yesterday = addDays(todayLocal(), -1);
+    const sheet = () => overlay.querySelector(".leaderboard-sheet");
+    g.openDaily(yesterday);
+    clickAction(overlay, "daily-leaderboard");
+    expect(sheet()!.textContent).toContain("Loading");
+    await vi.waitFor(() => expect(sheet()!.textContent).toContain("Ada <b>"));
+    expect(cloud.topScores.mock.calls[0]![0]).toBe(`daily:${yesterday}`);
+    sheet()!.querySelector(".modal-close")!.dispatchEvent(new Event("click", { bubbles: true }));
+    expect(sheet()).toBeNull();
+    expect(internals.state).toBe("challengeSelect");
+
+    for (const finish of ["completeChallenge", "endGame"] as const) {
+      g.openDaily(yesterday);
+      clickAction(overlay, "daily-play");
+      clickAction(overlay, "challenge-go");
+      g[finish]();
+      cloud.topScores.mockClear();
+      expect(clickAction(overlay, "daily-leaderboard")).toBe(true);
+      await vi.waitFor(() => expect(sheet()!.textContent).toContain("142"));
+      expect(cloud.topScores.mock.calls[0]![0]).toBe(`daily:${yesterday}`);
+    }
+  });
+
+  it("a daily leaderboard that loads after the player left stays closed", async () => {
+    cloud.readable = true;
+    let resolve!: (rows: unknown[]) => void;
+    cloud.topScores.mockReturnValue(new Promise((r) => { resolve = r; }));
+    const { overlay } = await bootGame();
+    clickAction(overlay, "open-daily");
+    clickAction(overlay, "daily-leaderboard");
+    await vi.waitFor(() => expect(cloud.topScores).toHaveBeenCalled());
+    clickAction(overlay, "challenge-back");
+    resolve([]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(overlay.querySelector(".leaderboard-sheet")).toBeNull();
+  });
+
+  it("no LEADERBOARD button where leaderboards can't be read", async () => {
+    const { overlay } = await bootGame();
+    clickAction(overlay, "open-daily");
+    expect(overlay.querySelector('[data-action="daily-leaderboard"]')).toBeNull();
   });
 
   it("Packs tab shelves all six packs and remembers the tab", async () => {

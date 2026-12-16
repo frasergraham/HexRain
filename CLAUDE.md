@@ -26,8 +26,10 @@ the WKWebView, served from a non-root origin).
 `ios:release` (`ios/Scripts/release.sh`) needs `APPLE_API_KEY` (path to
 the `.p8`), `APP_STORE_API_KEY` and `APP_STORE_API_ISSUER` — the same
 three Hexwalls uses. `-- --no-upload` stops after the export;
-`-- --build N` sets `CURRENT_PROJECT_VERSION` first. Signing is
-automatic, driven by the API key.
+`-- --build N` sets `CURRENT_PROJECT_VERSION` first. The archive signs
+automatically with the API key; the export signs manually with the
+"Apple Distribution" certificate in the login keychain and the "Hex Rain
+App Store" profile (`node ios/Scripts/profile.mjs` creates / installs it).
 
 `ci-templates/testflight.yml.txt` is a GitHub Actions workflow that
 runs the same script on a macOS runner (copy it to
@@ -35,6 +37,8 @@ runs the same script on a macOS runner (copy it to
 → Run workflow (any branch), or push a `testflight/<name>` tag. Secrets: `APP_STORE_CONNECT_P8` (the key's
 text), `APP_STORE_API_KEY`, `APP_STORE_API_ISSUER`. Build number
 defaults to `100 + run number`.
+Not usable yet: a clean runner has neither the distribution certificate
+nor the profile the export needs.
 
 Add `?debug=1` to the URL for **DEBUG buttons** on the menu that start a
 fresh run at 199 / 399 / 599. Runs started this way don't bank a high
@@ -435,7 +439,8 @@ bundle id). The schema lives in source control at
   `version`, `status` (`approved`|`pending`|`hidden`),
   `installCount`, `playCount`, `upvoteCount`, `reportCount`.
 - `Score` (public) — one row per (player, challenge); stores best
-  `score`, `pct`, and per-player `attempts` count. Upserted on every
+  `score`, `pct` (whole percent, 0–100; 1 means 100%, as builds up to
+  1.1 wrote it), and per-player `attempts` count. Upserted on every
   run end.
 - `Upvote` (public) — one row per (player, challenge). Existence = liked.
 - `Report` (public) — one row per (reporter, challenge). Consumed by

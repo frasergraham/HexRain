@@ -30,10 +30,12 @@ export interface ChallengeCompleteProps {
   onStarPop?: (idx: number, earned: boolean) => void;
   /** Daily runs: offer SHARE. */
   canShare?: boolean;
+  /** Daily runs, when leaderboards are reachable: offer LEADERBOARD. */
+  canShowLeaderboard?: boolean;
 }
 
 export const ChallengeComplete: Screen<ChallengeCompleteProps> = {
-  render({ idLabel, name, score, best, isNewBest, thresholds, earnedStars, newlyUnlocked, canShare }) {
+  render({ idLabel, name, score, best, isNewBest, thresholds, earnedStars, newlyUnlocked, canShare, canShowLeaderboard }) {
     const starHtml: string[] = [];
     for (let i = 0; i < 3; i++) {
       const filled = i < earnedStars;
@@ -78,6 +80,7 @@ export const ChallengeComplete: Screen<ChallengeCompleteProps> = {
         <p class="tagline">${isNewBest ? "NEW BEST" : `Best ${best}`}</p>
         ${unlockBanner}
         <button type="button" class="play-btn" data-action="play">PLAY AGAIN</button>
+        ${canShowLeaderboard ? '<button type="button" class="challenge-back" data-action="daily-leaderboard">Leaderboard</button>' : ""}
         ${canShare ? '<button type="button" class="challenge-back challenge-share" data-action="daily-share">Share result</button>' : ""}
         <button type="button" class="challenge-back" data-action="challenge-back">Back</button>
         <button type="button" class="challenge-back" data-action="challenge-menu">Main menu</button>

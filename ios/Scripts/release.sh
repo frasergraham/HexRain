@@ -5,10 +5,10 @@
 #      npm run ios:release -- --no-upload     stop after the export
 #      npm run ios:release -- --build 7       set the build number first
 #
-#  Same shape as Hexwalls' Scripts/release.sh, with one difference: this
-#  project signs automatically, so the App Store Connect API key is passed to
-#  xcodebuild (-allowProvisioningUpdates + -authenticationKey*) and signing
-#  does not depend on an Xcode account session.
+#  Same shape as Hexwalls' Scripts/release.sh. The archive signs automatically
+#  with the API key; the export signs manually with the "Apple Distribution"
+#  certificate in the login keychain and the "Hex Rain App Store" profile
+#  (node ios/Scripts/profile.mjs creates and installs it, once per Mac).
 #
 #  Needs (the same three Hexwalls uses):
 #      APPLE_API_KEY         path to AuthKey_*.p8
@@ -76,10 +76,6 @@ xcodebuild -exportArchive \
   -archivePath "$ARCHIVE" \
   -exportOptionsPlist "$IOS/App/ExportOptions.plist" \
   -exportPath "$EXPORT" \
-  -allowProvisioningUpdates \
-  -authenticationKeyPath "$APPLE_API_KEY" \
-  -authenticationKeyID "$APP_STORE_API_KEY" \
-  -authenticationKeyIssuerID "$APP_STORE_API_ISSUER" \
   2>&1 | tee "$IOS/build/export.log" | grep -E "error:|EXPORT SUCCEEDED" || true
 IPA="$(find "$EXPORT" -name '*.ipa' | head -1)"
 test -n "$IPA" || { echo "export produced no ipa" >&2; exit 1; }

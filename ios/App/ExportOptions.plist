@@ -6,12 +6,19 @@
     <string>app-store-connect</string>
     <key>teamID</key>
     <string>T495W5MP96</string>
-    <!-- Automatic, matching the project. ios/Scripts/release.sh hands
-         xcodebuild the App Store Connect API key, so the distribution
-         certificate and profile are fetched with the key rather than with an
-         Xcode GUI account session. -->
+    <!-- Manual: automatic export needs Apple's cloud-managed certificate, which
+         the API key may not use. The certificate is the account's own, in the
+         login keychain; ios/Scripts/profile.mjs creates and installs the
+         profile. -->
     <key>signingStyle</key>
-    <string>automatic</string>
+    <string>manual</string>
+    <key>signingCertificate</key>
+    <string>Apple Distribution</string>
+    <key>provisioningProfiles</key>
+    <dict>
+        <key>com.hexrain.app</key>
+        <string>Hex Rain App Store</string>
+    </dict>
     <!-- Export only; the script uploads with altool on the same API key. -->
     <key>destination</key>
     <string>export</string>

@@ -632,6 +632,7 @@ export interface CommunityScore {
   playerId: string;
   playerName: string;
   score: number;
+  /** Whole percent of the challenge reached, 0..100. */
   pct: number;
   recordedAt: number;
   /** How many runs this player has logged on this challenge. Bumped
@@ -641,6 +642,19 @@ export interface CommunityScore {
 }
 
 export const SCORE_TOP_N = 10;
+
+// `Score.pct` is INT64, so it holds a whole percent. Builds up to 1.1
+// wrote the 0..1 fraction instead, where a finished run is 1; those rows
+// (and players still on those builds) mean 1 stays reserved for "100%".
+// A run that got 1% of the way is therefore written as 0.
+export function encodeScorePct(fraction: number): number {
+  const whole = Math.floor(Math.max(0, Math.min(1, fraction)) * 100 + 1e-9);
+  return whole === 1 ? 0 : whole;
+}
+
+export function decodeScorePct(stored: number): number {
+  return stored <= 1 ? Math.round(Math.max(0, stored) * 100) : Math.min(100, Math.round(stored));
+}
 
 // Top-10 cap: at most this many `Score` rows live per (challengeKey,
 // challengeVersion) tuple. Getting on the leaderboard is itself an
@@ -698,10 +712,10 @@ export async function submitChallengeScore(
   const recordName = makeScoreRecordName(playerId, challengeKey, challengeVersion);
   const existing = await fetchRecord("public", recordName);
   const prevScore = existing ? (numberField(existing.fields["score"]) ?? 0) : 0;
-  const prevPct = existing ? (numberField(existing.fields["pct"]) ?? 0) : 0;
+  const prevPct = existing ? decodeScorePct(numberField(existing.fields["pct"]) ?? 0) : 0;
   const prevAttempts = existing ? (numberField(existing.fields["attempts"]) ?? 0) : 0;
   const newScoreRaw = Math.max(0, Math.round(score));
-  const newPctRaw = Math.max(0, Math.min(1, pct));
+  const newPctRaw = encodeScorePct(pct);
 
   // Always bump the parent's playCount, even when this run doesn't
   // earn a `Score` row — it's a lifetime attempt counter, not a
@@ -1072,7 +1086,7 @@ function recordToScore(rec: CloudKitRecord): CommunityScore | null {
       playerId: stringField(rec.fields["playerId"]) ?? "",
       playerName: stringField(rec.fields["playerName"]) ?? "Anonymous",
       score: numberField(rec.fields["score"]) ?? 0,
-      pct: numberField(rec.fields["pct"]) ?? 0,
+      pct: decodeScorePct(numberField(rec.fields["pct"]) ?? 0),
       recordedAt: numberField(rec.fields["recordedAt"]) ?? rec.modifiedAt ?? 0,
       attempts: numberField(rec.fields["attempts"]) ?? 1,
     };

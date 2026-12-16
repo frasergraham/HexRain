@@ -214,6 +214,9 @@ function renderDaily(props: ChallengeSelectProps): string {
       <p class="cs-meta">${def.waves.length} waves · ★ ${thresholds.one} · ★★ ${thresholds.two} · ★★★ ${thresholds.three}</p>
       ${statRow}
       ${action}
+      ${props.communityReadable
+        ? `<button type="button" class="cs-play quiet" data-action="daily-leaderboard" data-day="${day}">Leaderboard</button>`
+        : ""}
       ${streakHtml}
     </section>
     <p class="cs-foot">A new challenge every day at midnight, the same for everyone. The week climbs from Monday to Sunday.</p>

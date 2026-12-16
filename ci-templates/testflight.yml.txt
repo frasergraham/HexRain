@@ -10,8 +10,10 @@ name: TestFlight
 #   APP_STORE_CONNECT_P8     the whole text of AuthKey_XXXXXXXXXX.p8
 #   APP_STORE_API_KEY        its Key ID
 #   APP_STORE_API_ISSUER     the Issuer ID
-# The key needs the Admin role: signing is automatic, and only an Admin key
-# may create the cloud-managed distribution certificate on a clean runner.
+#
+# NOT USABLE YET: the export signs manually, so the runner also needs the
+# distribution certificate (.p12) imported into a keychain and the profile
+# installed (ios/Scripts/profile.mjs). Neither step is here.
 
 on:
   workflow_dispatch:
