@@ -136,9 +136,8 @@ describe("bindSlider", () => {
       Object.defineProperty(e, "targetTouches", { value: touches });
       pad.dispatchEvent(e);
     };
-    // Read from the knob itself: positioned through a variable on the pad,
-    // it only redrew on an iPhone once the finger lifted.
-    const ratio = () => Number(/\+ ([\d.]+) \*/.exec(knob.style.left)?.[1]);
+    // Where the knob's layer is, 0 (left) to 1 (right) of its 300px.
+    const ratio = () => Number(/translate3d\((-?[\d.]+)px/.exec(knob.style.transform)?.[1]) / 300 + 0.5;
     return { slider, values, touch, ratio };
   }
 

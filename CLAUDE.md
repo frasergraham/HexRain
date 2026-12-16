@@ -359,9 +359,10 @@ pad. Never make it ignore a touch (off the knob, or during the 3-2-1
 resume count): a touch ignored at the start is dead until it is lifted,
 and the handle looks stuck. While paused it is disabled but still follows
 the finger, so a thumb already down can drag as soon as play resumes.
-The handle's position is set on the handle element itself. Don't route it
-through a CSS variable on the pad, as 1.2's first builds did: the handle is
-thought to redraw on an iPhone only once the finger lifts.
+The handle is its own layer (`will-change: transform`) and moves by
+transform. Don't move it with `left`, directly or through a CSS variable,
+as 1.2's builds up to 11 did: on an iPhone it then only redrew once the
+finger lifted. That never shows up in the simulator.
 
 A **pack is a roster block** under a shelf name (`PACK_NAMES` in
 `challenges.ts`). Ids (`B-I`), the progress key and the unlock rule are

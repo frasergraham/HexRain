@@ -467,13 +467,17 @@ export function bindSlider(
   let currentValue = 0;
   let lastClientX = 0;
 
+  /** How far the knob can move, end to end, in pixels. */
+  const travel = (): number =>
+    Math.max(0, pad.getBoundingClientRect().width - 2 * (PAD_INSET + KNOB_HALF));
+
   const positionKnob = (value: number): void => {
-    // Set on the knob itself, not through a CSS variable on the pad: on
-    // an iPhone the knob then only redrew when the finger lifted. The
-    // percentage resolves against the pad's real width, so this is right
-    // even while the pad is display:none.
-    const ratio = (value + 1) / 2;
-    knob.style.left = `calc(${PAD_INSET}px + ${ratio} * (100% - ${2 * (PAD_INSET + KNOB_HALF)}px))`;
+    // Slide the knob's own layer (see .moveknob) from the centre, in
+    // measured pixels. Moving it with `left` needs the strip repainted,
+    // and on an iPhone that only happened once the finger lifted. While
+    // the pad is display:none this is 0; the ResizeObserver below places
+    // the knob when the pad gets its width.
+    knob.style.transform = `translate3d(${(value * travel()) / 2}px, 0, 0)`;
     currentValue = value;
   };
 
@@ -489,8 +493,8 @@ export function bindSlider(
     // Disabled (paused, or counting back in): keep following the finger
     // so the drag picks up from where it is when the pad comes back.
     if (!enabled) return;
-    const usable = pad.getBoundingClientRect().width - 2 * (PAD_INSET + KNOB_HALF);
-    if (usable <= 0) return;
+    const usable = travel();
+    if (usable === 0) return;
     const v = Math.max(-1, Math.min(1, currentValue + (dx / usable) * 2));
     positionKnob(v);
     onSlide(v);

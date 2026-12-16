@@ -266,9 +266,8 @@ body.editor-previewing #app {
   position: relative;
   flex: 1 1 auto;
   height: 88px;
-  /* No fill — only the track line and the hex knob are visible. The
-     touchbar wrapper supplies the bottom strip's background colour. */
-  background: transparent;
+  /* The touchbar's own colour, so only the track and the knob show. */
+  background: #0d0f1c;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -295,10 +294,12 @@ body.editor-previewing #app {
 
 .moveknob {
   position: absolute;
-  /* Centred in the 88px pad; hex is 56px tall. bindSlider sets `left`
-     on the element as it moves; this is the centre, for before it runs. */
+  /* Centred in the 88px pad; hex is 56px tall. bindSlider moves
+     it by transform from this centred place; will-change keeps it on a
+     layer of its own, so a move never waits for the strip to repaint. */
   top: calc(50% - 28px);
   left: calc(50% - 24px);
+  will-change: transform;
   width: 48px;
   height: 56px;
   /* Pointy-top regular hexagon (h ≈ w · 2/√3) */
