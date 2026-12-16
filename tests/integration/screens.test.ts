@@ -121,9 +121,7 @@ function clickAction(overlay: HTMLElement, action: string): boolean {
 describe("DOM smoke per screen", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
-    for (const k of Object.keys(localStorage)) {
-      try { localStorage.removeItem(k); } catch { /* ignore */ }
-    }
+    localStorage.clear();
   });
 
   it("renders the menu on boot", async () => {
@@ -604,6 +602,23 @@ describe("DOM smoke per screen", () => {
     expect(copy()?.bookmarked).toBe(true);
     clickAction(overlay, "community-bookmark");
     expect(copy()).toMatchObject({ bookmarked: false, best: 42 });
+  });
+
+  it("the player's own published challenge can be bookmarked too", async () => {
+    const { overlay, internals } = await bootGame({ unlocked: true });
+    const { listCustomChallenges, remixCustomChallenge, setPublishedMeta } = await import("../../src/customChallenges");
+    const mine = remixCustomChallenge({ name: "Mine", difficulty: 2, effects: {}, waves: ["size=1, rate=0.5, count=5"] });
+    setPublishedMeta(mine.id, "pub-stub", 1, 1);
+    const marked = () => listCustomChallenges().find((c) => c.id === mine.id)?.bookmarked;
+    internals.communityChallenges = [stub];
+    for (const on of [true, false]) {
+      await internals.openSingleChallenge("pub-stub", "challengeSelect");
+      const button = overlay.querySelector('[data-action="community-bookmark"]')!;
+      expect(button.getAttribute("aria-pressed")).toBe(String(!on));
+      clickAction(overlay, "community-bookmark");
+      expect(marked()).toBe(on);
+    }
+    expect(listCustomChallenges()).toHaveLength(1);
   });
 
   it("a community challenge opens on its own screen and Back returns", async () => {

@@ -84,9 +84,10 @@ export interface CustomChallenge {
   /** Display name of the original author, captured at install time so
    *  the community card can credit them without an extra fetch. */
   installedAuthorName?: string;
-  /** Community copies only: on the player's Bookmarked shelf. Playing one
-   *  makes a copy too (it holds the best score), with this false. Copies
-   *  from before bookmarks have no value and count as bookmarked. */
+  /** On the player's Bookmarked shelf: a community copy, or their own
+   *  published challenge. Playing somebody else's makes a copy too (it
+   *  holds the best score), with this false. Copies from before bookmarks
+   *  have no value and count as bookmarked; the player's own don't. */
   bookmarked?: boolean;
 }
 
@@ -102,8 +103,6 @@ const DEFAULT_EFFECTS: CustomChallengeEffects = {
   droneDuration: 10,
   dangerSize: 7,
 };
-
-const EMPTY_STORE: CustomChallengeStore = { v: 1, challenges: [] };
 
 const DEFAULT_WAVE_DSL = "size=2-3, rate=0.7, speed=1.2, count=10";
 
@@ -200,8 +199,15 @@ function fillDefaults(c: Partial<CustomChallenge>): CustomChallenge {
     installedAuthorName: typeof c.installedAuthorName === "string" && c.installedAuthorName.length > 0
       ? c.installedAuthorName
       : undefined,
-    bookmarked: c.installedFrom ? c.bookmarked !== false : undefined,
+    bookmarked: bookmarkState(c),
   };
+}
+
+/** The bookmark flag with its default filled in. Undefined for a challenge
+ *  that isn't on the Community page. */
+export function bookmarkState(c: Partial<CustomChallenge>): boolean | undefined {
+  if (c.publishedRecordName) return c.bookmarked === true;
+  return c.installedFrom ? c.bookmarked !== false : undefined;
 }
 
 // Numeric helpers (clamp, numOr, clampDifficulty, clampStars) live in
@@ -210,7 +216,7 @@ function fillDefaults(c: Partial<CustomChallenge>): CustomChallenge {
 export function loadCustomChallenges(): CustomChallengeStore {
   const parsed = loadJson<Partial<CustomChallengeStore> | null>(STORAGE_KEY, null);
   if (!parsed || parsed.v !== 1 || !Array.isArray(parsed.challenges)) {
-    return { ...EMPTY_STORE };
+    return { v: 1, challenges: [] };
   }
   const challenges = parsed.challenges
     .filter((c) => !!c && typeof c === "object")
@@ -318,7 +324,7 @@ export function upsertCustomChallenge(c: CustomChallenge): CustomChallenge {
 export function setBookmarked(id: string, on: boolean): void {
   const store = loadCustomChallenges();
   const c = store.challenges.find((x) => x.id === id);
-  if (!c?.installedFrom || c.bookmarked === on) return;
+  if (!c || !(c.publishedRecordName ?? c.installedFrom) || c.bookmarked === on) return;
   c.bookmarked = on;
   c.updatedAt = Date.now();
   saveStore(store);

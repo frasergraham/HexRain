@@ -23,8 +23,6 @@ export interface SingleChallengeProps {
   error: string | null;
   /** On the player's Bookmarked shelf. */
   bookmarked: boolean;
-  /** The player published this one, so there is nothing to bookmark. */
-  own: boolean;
   /** True when the player has upvoted this record. */
   upvoted: boolean;
   /** True when CloudKit user-auth is available (gates like + report). */
@@ -44,9 +42,7 @@ export const SingleChallenge: Screen<SingleChallengeProps> = {
     } else {
       const p = props.challenge;
       const playBtn = `<button type="button" class="community-card-btn community-card-btn-play" data-action="community-play" data-record-name="${escapeHtml(p.recordName)}">PLAY</button>`;
-      const bookmarkBtn = props.own
-        ? ""
-        : `<button type="button" class="community-card-icon-btn${props.bookmarked ? " marked" : ""}" data-action="community-bookmark" data-record-name="${escapeHtml(p.recordName)}" aria-label="Bookmark" aria-pressed="${props.bookmarked}">${bookmarkGlyph(props.bookmarked)}</button>`;
+      const bookmarkBtn = `<button type="button" class="community-card-icon-btn${props.bookmarked ? " marked" : ""}" data-action="community-bookmark" data-record-name="${escapeHtml(p.recordName)}" aria-label="Bookmark" aria-pressed="${props.bookmarked}">${bookmarkGlyph(props.bookmarked)}</button>`;
       const likeBtn = props.showAuthedActions
         ? `<button type="button" class="community-card-icon-btn${props.upvoted ? " filled-like" : ""}" data-action="community-upvote" data-record-name="${escapeHtml(p.recordName)}" aria-label="Like">${props.upvoted ? "♥" : "♡"}</button>`
         : "";

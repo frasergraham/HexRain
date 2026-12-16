@@ -54,7 +54,7 @@ export function renderCommunityPacks(props: CommunityPacksProps): string {
   const { shelf } = props;
   const tiles = [
     ownTile("mine", "My challenges", props.editorUnlocked ? "Made by you" : "Locked", props.authored, shelf, !props.editorUnlocked),
-    ownTile("bookmarked", "Bookmarked", "Kept from players", props.bookmarked, shelf, false),
+    ownTile("bookmarked", "Bookmarked", "Kept for later", props.bookmarked, shelf, false),
     ...(props.readable ? BROWSE.map((b) => tile(b.id, b.name, b.sub, shelf, "", "Browse")) : []),
   ].join("");
 
@@ -182,20 +182,23 @@ function authoredCard(c: CustomChallenge): string {
 }
 
 function bookmarkedCard(c: CustomChallenge): string {
+  const own = !!c.publishedRecordName;
+  const recordName = c.publishedRecordName ?? c.installedFrom;
   const p = customProgress(c);
   const id = escapeHtml(c.id);
   return renderCard({
     open: `data-action="installed-play" data-custom-id="${id}"`,
-    tag: `by ${escapeHtml(c.installedAuthorName ?? "the community")}`,
+    tag: own ? "by you" : `by ${escapeHtml(c.installedAuthorName ?? "the community")}`,
     name: c.name,
     difficulty: c.difficulty,
     detail: renderCardScore(p),
     mark: renderMark(p),
     done: p.done,
     actions: `
-      <button type="button" class="cs-card-btn" data-action="editor-remix-custom" data-custom-id="${id}">Remix</button>
-      ${c.installedFrom ? shareButton(c.installedFrom, c.name) : ""}
-      ${c.installedFrom ? bookmarkButton(c.installedFrom, true) : ""}`,
+      ${own
+        ? `<button type="button" class="cs-card-btn" data-action="editor-edit" data-custom-id="${id}">Edit</button>`
+        : `<button type="button" class="cs-card-btn" data-action="editor-remix-custom" data-custom-id="${id}">Remix</button>`}
+      ${recordName ? shareButton(recordName, c.name) + bookmarkButton(recordName, true) : ""}`,
   });
 }
 
@@ -217,6 +220,6 @@ function publishedCard(p: PublishedChallenge, copy: CustomChallenge | undefined)
     done: progress?.done ?? false,
     actions: `
       <button type="button" class="cs-card-btn strong" data-action="community-play" data-record-name="${rn}">Play</button>
-      ${copy?.publishedRecordName ? "" : bookmarkButton(p.recordName, !!copy?.bookmarked)}`,
+      ${bookmarkButton(p.recordName, !!copy?.bookmarked)}`,
   });
 }

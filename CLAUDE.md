@@ -359,6 +359,9 @@ pad. Never make it ignore a touch (off the knob, or during the 3-2-1
 resume count): a touch ignored at the start is dead until it is lifted,
 and the handle looks stuck. While paused it is disabled but still follows
 the finger, so a thumb already down can drag as soon as play resumes.
+The handle's position is set on the handle element itself. Don't route it
+through a CSS variable on the pad, as 1.2's first builds did: the handle is
+thought to redraw on an iPhone only once the finger lifts.
 
 A **pack is a roster block** under a shelf name (`PACK_NAMES` in
 `challenges.ts`). Ids (`B-I`), the progress key and the unlock rule are
@@ -523,7 +526,8 @@ bundle id). The schema lives in source control at
     `installedVersion: N`; it holds the best score and stars.
     `bookmarked` only decides whether it is on the Bookmarked shelf:
     removing a bookmark keeps the copy. A copy with no value (made before
-    bookmarks) counts as bookmarked. In the private CloudKit record the
+    bookmarks) counts as bookmarked. The player's own published
+    challenges can be bookmarked too, and start out not. In the private CloudKit record the
     flag rides inside the `stars` JSON, so the schema is unchanged.
     `bookmarkCommunity` moves `installCount` best-effort.
   - **Live updates.** `subscribeToInstalledUpdates()` registers a

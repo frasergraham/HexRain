@@ -4300,7 +4300,7 @@ export class Game {
     // Authored = mine to edit. publishedRecordName means I'm the author
     // even if installedFrom is somehow set (defense vs. own-install).
     const authoredCustoms = allCustoms.filter((c) => !c.installedFrom || !!c.publishedRecordName);
-    const bookmarked = allCustoms.filter((c) => !!c.bookmarked && !c.publishedRecordName);
+    const bookmarked = allCustoms.filter((c) => !!c.bookmarked);
     const packsPage = loadString(STORAGE_KEYS.packsPage, "official") === "community" ? "community" : "official";
     const readable = isCommunityReadable();
     const shelf = pickCommunityShelf(
@@ -4517,7 +4517,6 @@ export class Game {
       challenge: sheet.challenge,
       error: sheet.error,
       bookmarked: !!findCustomByPublishedRecord(recordName)?.bookmarked,
-      own: !!findCustomByPublishedRecord(recordName)?.publishedRecordName,
       upvoted: this.upvoteCache.has(recordName),
       showAuthedActions: isCloudKitAvailable(),
       // Per-card leaderboard moved to the challenge intro screen,

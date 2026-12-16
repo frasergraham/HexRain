@@ -123,4 +123,10 @@ describe("bookmarks in the private record", () => {
     expect((await trip({ bookmarked: true }))?.bookmarked).toBe(true);
     expect((await trip({}))?.bookmarked).toBe(true);
   });
+
+  it("the player's own published challenge is bookmarked only when asked", async () => {
+    const own = { installedFrom: undefined, publishedRecordName: "pub-1" };
+    expect((await trip(own))?.bookmarked).toBe(false);
+    expect((await trip({ ...own, bookmarked: true }))?.bookmarked).toBe(true);
+  });
 });

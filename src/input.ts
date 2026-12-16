@@ -452,7 +452,7 @@ export interface SliderHandle {
 
 export function bindSlider(
   pad: HTMLElement,
-  _knob: HTMLElement,
+  knob: HTMLElement,
   onSlide: SlideHandler,
 ): SliderHandle {
   let active = false;
@@ -468,13 +468,12 @@ export function bindSlider(
   let lastClientX = 0;
 
   const positionKnob = (value: number): void => {
-    // CSS resolves the knob's `left` from `--knob-ratio` against the
-    // pad's actual width. We set just the ratio here so the position
-    // is always correct, even when the pad is currently display:none
-    // (the variable stays cached and CSS applies it the moment the
-    // pad gets laid out). No measurement, no race conditions.
+    // Set on the knob itself, not through a CSS variable on the pad: on
+    // an iPhone the knob then only redrew when the finger lifted. The
+    // percentage resolves against the pad's real width, so this is right
+    // even while the pad is display:none.
     const ratio = (value + 1) / 2;
-    pad.style.setProperty("--knob-ratio", String(ratio));
+    knob.style.left = `calc(${PAD_INSET}px + ${ratio} * (100% - ${2 * (PAD_INSET + KNOB_HALF)}px))`;
     currentValue = value;
   };
 

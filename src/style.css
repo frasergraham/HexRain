@@ -295,17 +295,10 @@ body.editor-previewing #app {
 
 .moveknob {
   position: absolute;
-  /* Centred in the 88px pad; hex is 56px tall. Horizontal position
-     is driven by --knob-ratio (0..1, 0.5 = centre) set on the pad
-     by bindSlider. CSS-resolved so the knob tracks the pad's real
-     width automatically when the touchbar transitions from
-     display:none to flex — no JS measurement needed and no chance
-     of writing a degenerate position before layout is ready.
-     Math: knob's left edge sits at pad-inset (8px) + ratio of the
-     usable track (full width minus left/right insets and the knob's
-     own width = 100% - 64px). */
+  /* Centred in the 88px pad; hex is 56px tall. bindSlider sets `left`
+     on the element as it moves; this is the centre, for before it runs. */
   top: calc(50% - 28px);
-  left: calc(8px + var(--knob-ratio, 0.5) * (100% - 64px));
+  left: calc(50% - 24px);
   width: 48px;
   height: 56px;
   /* Pointy-top regular hexagon (h ≈ w · 2/√3) */

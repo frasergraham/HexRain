@@ -49,6 +49,7 @@ import {
   loadCustomChallenges,
   setBookmarked,
   setPublishedMeta,
+  bookmarkState,
   upsertCustomChallenge,
   type CustomChallenge,
   type CustomChallengeEffects,
@@ -452,11 +453,11 @@ export function communityCopy(p: PublishedChallenge): CustomChallenge {
   return findCustomByPublishedRecord(p.recordName) ?? existing;
 }
 
-// Put a copy on the Bookmarked shelf or take it off. The copy and its
+// Put a challenge on the Bookmarked shelf or take it off. The copy and its
 // best score stay either way. The public count (`installCount`) follows
 // best-effort.
 export function bookmarkCommunity(copy: CustomChallenge, on: boolean): void {
-  const recordName = copy.installedFrom;
+  const recordName = copy.publishedRecordName ?? copy.installedFrom;
   if (!recordName || copy.bookmarked === on) return;
   setBookmarked(copy.id, on);
   void (async () => {
@@ -995,7 +996,7 @@ export function customChallengeToFields(c: CustomChallenge): Record<string, Clou
     effects: JSON.stringify(c.effects),
     // `bookmarked` rides in this JSON: production CloudKit rejects a field
     // its schema doesn't have, and older builds ignore the extra key.
-    stars: JSON.stringify(c.installedFrom ? { ...c.stars, bookmarked: c.bookmarked !== false } : c.stars),
+    stars: JSON.stringify({ ...c.stars, bookmarked: bookmarkState(c) }),
     waves: c.waves,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
@@ -1043,6 +1044,9 @@ function decodeWaves(raw: CloudKitField | undefined): string[] {
 
 // Exported for tests.
 export function fieldsToCustomChallenge(rec: CloudKitRecord): CustomChallenge | null {
+  const publishedRecordName = stringField(rec.fields["publishedRecordName"]) || undefined;
+  const installedFrom = stringField(rec.fields["installedFrom"]) || undefined;
+  const flag = /"bookmarked":(true|false)/.exec(stringField(rec.fields["stars"]) ?? "")?.[1];
   return {
     id: rec.recordName,
     name: stringField(rec.fields["name"]) ?? "Untitled",
@@ -1057,13 +1061,15 @@ export function fieldsToCustomChallenge(rec: CloudKitRecord): CustomChallenge | 
     bestPct: numberField(rec.fields["bestPct"]) ?? 0,
     starsEarned: clampStars(numberField(rec.fields["starsEarned"]) ?? 0),
     remixedFrom: stringField(rec.fields["remixedFrom"]) || undefined,
-    publishedRecordName: stringField(rec.fields["publishedRecordName"]) || undefined,
+    publishedRecordName,
     publishedVersion: numberField(rec.fields["publishedVersion"]) || undefined,
     publishedContentHash: numberField(rec.fields["publishedContentHash"]) || undefined,
-    installedFrom: stringField(rec.fields["installedFrom"]) || undefined,
+    installedFrom,
     installedVersion: numberField(rec.fields["installedVersion"]) || undefined,
     installedAuthorName: stringField(rec.fields["installedAuthorName"]) || undefined,
-    bookmarked: !/"bookmarked":false/.test(stringField(rec.fields["stars"]) ?? ""),
+    bookmarked: bookmarkState({
+      publishedRecordName, installedFrom, bookmarked: flag === undefined ? undefined : flag === "true",
+    }),
   };
 }
 
