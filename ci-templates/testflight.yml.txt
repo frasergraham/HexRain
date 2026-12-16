@@ -1,0 +1,88 @@
+name: TestFlight
+
+# Archive the iOS app and upload it to TestFlight.
+#
+# Run it from the Actions tab (Run workflow, pick a branch), or push a tag
+# named testflight/<anything>. The Actions-tab button only appears once this
+# file is on the default branch; a tag works from any branch that has it.
+#
+# Repository secrets (Settings → Secrets and variables → Actions):
+#   APP_STORE_CONNECT_P8     the whole text of AuthKey_XXXXXXXXXX.p8
+#   APP_STORE_API_KEY        its Key ID
+#   APP_STORE_API_ISSUER     the Issuer ID
+#
+# NOT USABLE YET: the export signs manually, so the runner also needs the
+# distribution certificate (.p12) imported into a keychain and the profile
+# installed (ios/Scripts/profile.mjs). Neither step is here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Build number (blank = 100 + run number)"
+        required: false
+        type: string
+  push:
+    tags:
+      - "testflight/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Write the App Store Connect key
+        env:
+          P8: ${{ secrets.APP_STORE_CONNECT_P8 }}
+          KEY_ID: ${{ secrets.APP_STORE_API_KEY }}
+          ISSUER: ${{ secrets.APP_STORE_API_ISSUER }}
+        run: |
+          for v in P8 KEY_ID ISSUER; do
+            eval "test -n \"\$$v\"" || { echo "::error::A signing secret is not set — see the header of this workflow"; exit 1; }
+          done
+          mkdir -p "$RUNNER_TEMP/keys"
+          # altool finds the key by this exact file name.
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8"
+          chmod 600 "$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8"
+          echo "APPLE_API_KEY=$RUNNER_TEMP/keys/AuthKey_${KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      - name: Test, archive, export, upload
+        env:
+          APP_STORE_API_KEY: ${{ secrets.APP_STORE_API_KEY }}
+          APP_STORE_API_ISSUER: ${{ secrets.APP_STORE_API_ISSUER }}
+          BUILD_INPUT: ${{ inputs.build }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          BUILD="${BUILD_INPUT:-$((100 + RUN_NUMBER))}"
+          sh ios/Scripts/release.sh --build "$BUILD"
+
+      # release.sh prints only error lines; the full xcodebuild output is here.
+      - name: Keep the build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-logs
+          path: ios/build/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

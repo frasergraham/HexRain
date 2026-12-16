@@ -12,6 +12,7 @@ npm install
 npm run dev          # http://localhost:5173
 npm run build        # tsc + vite build into ./dist (Railway, hexrain.xyz)
 npm run ios:sync     # build:ios + cap sync ios + patch-cap-plugins
+npm run ios:release  # test + ios:sync + archive + export + upload to TestFlight (macOS)
 ```
 
 The web build is deployed by **Railway** (`railway.json`) — Nixpacks
@@ -21,6 +22,23 @@ environment at `hexrain-hexrain-pr-N.up.railway.app`. `vite.config.ts`
 pins `base: "/"` and `outDir: "dist"`. The iOS build uses `build:ios`
 which only overrides `base="./"` (relative URLs are required inside
 the WKWebView, served from a non-root origin).
+
+`ios:release` (`ios/Scripts/release.sh`) needs `APPLE_API_KEY` (path to
+the `.p8`), `APP_STORE_API_KEY` and `APP_STORE_API_ISSUER` — the same
+three Hexwalls uses. `-- --no-upload` stops after the export;
+`-- --build N` sets `CURRENT_PROJECT_VERSION` first. The archive signs
+automatically with the API key; the export signs manually with the
+"Apple Distribution" certificate in the login keychain and the "Hex Rain
+App Store" profile (`node ios/Scripts/profile.mjs` creates / installs it).
+
+`ci-templates/testflight.yml.txt` is a GitHub Actions workflow that
+runs the same script on a macOS runner (copy it to
+`.github/workflows/testflight.yml` to turn it on): Actions → TestFlight
+→ Run workflow (any branch), or push a `testflight/<name>` tag. Secrets: `APP_STORE_CONNECT_P8` (the key's
+text), `APP_STORE_API_KEY`, `APP_STORE_API_ISSUER`. Build number
+defaults to `100 + run number`.
+Not usable yet: a clean runner has neither the distribution certificate
+nor the profile the export needs.
 
 Add `?debug=1` to the URL for **DEBUG buttons** on the menu that start a
 fresh run at 199 / 399 / 599. Runs started this way don't bank a high
@@ -42,6 +60,26 @@ relative deltas between configs more than absolute scores. Skill
 profiles in `src/sim/skills.ts` are calibrated against Game Center
 top-of-leaderboard data; recalibrate when telemetry changes.
 
+## Challenge workbench
+
+```sh
+npm run challenges -- rate --roster                    # all 30 roster challenges
+npm run challenges -- rate 4-5 --waves                 # one challenge, with its wave list
+npm run challenges -- rate --daily 2026-12-14 --days 7 # a week of dailies
+npm run challenges -- rate --file my.json              # JSON ({waves:[…]}) or one wave per line
+npm run challenges -- gen --difficulty 3 --count 5     # generate + rate
+npm run challenges -- gen --difficulty 4 --fit --out c.json   # redraw until rated == target
+```
+
+`rate` plays each challenge with the four sim skill profiles
+(`--runs`, default 200 each) and prints the **target** rating next to
+the **measured** one, clear rate per skill, the share of runs earning
+each star, and the wave that ends the most runs. `gen` runs
+`src/challengeGen.ts` and rates the output. Measured rating = mean
+clear rate mapped through `RATING_ANCHORS` in `src/sim/rate.ts`. Same
+caveat as the balance simulator: trust ordering and gaps, not absolute
+percentages.
+
 ## Module layout (`src/`)
 
 | File | Purpose |
@@ -62,6 +100,8 @@ top-of-leaderboard data; recalibrate when telemetry changes.
 | `wavePresets.ts` | Editor preset library (calm rain, scripted, etc.) |
 | `wavePreview.ts` | Renders the small wave-preview canvas in the editor |
 | `challenges.ts` | Roster of 30 hand-authored challenges, `ChallengeProgress` persistence, star thresholds |
+| `challengeGen.ts` | `generateChallenge(seedKey, difficulty)` — pure wave-DSL generator. Content: the daily calls it by date, so don't edit in place once shipped |
+| `daily.ts` | Daily challenge: day arithmetic, date-keyed generator (`dailyChallenge(day)`), availability (`dailyLock`), `DailyProgress` persistence + streak |
 | `customChallenges.ts` | Player-authored challenge store, publish/install metadata, validators |
 | `storeKit.ts` | iOS StoreKit 2 bridge for the "Unlock All Challenges" IAP |
 | `gameCenter.ts` | iOS Game Center bridge: auth, leaderboards, achievements, display name |
@@ -78,7 +118,7 @@ top-of-leaderboard data; recalibrate when telemetry changes.
 | **`scoring.ts`** | `stepMilestones(score, tiers, startIdx)` + `highestTierCrossed(banked, tiers)` — pure milestone awards |
 | **`spawnKind.ts`** | `DIFFICULTY_CONFIG`, tier-weight + score-gate constants, `pickKind` / `pickKindWithWeights` / `pickHelpfulKind` / `pickChallengeKind` — pure spawn-balance data shared by `game.ts` and the offline sim |
 | **`endlessBalance.ts`** | CloudKit-delivered overrides for endless balance — per-difficulty `DifficultyConfig` + global endless tunables. Mirrors `officialOverrides.ts` shape. `snapshotEndlessBalance(d)` captured at run start so mid-run pulls don't surprise the player |
-| **`sim/*.ts`** | Encounter-level offline simulator. `sim/types.ts`, `sim/skills.ts`, `sim/encounter.ts` (lookahead planner + pHit/pCatch resolver), `sim/endless.ts`, `sim/challenge.ts`, `sim/aggregate.ts` (percentiles, diff). Run via `tsx scripts/simulate.ts` |
+| **`sim/*.ts`** | Encounter-level offline simulator. `sim/types.ts`, `sim/skills.ts`, `sim/encounter.ts` (lookahead planner + pHit/pCatch resolver), `sim/endless.ts`, `sim/challenge.ts`, `sim/aggregate.ts` (percentiles, diff), `sim/rate.ts` (`rateChallenge` → measured 1..5 rating). Run via `tsx scripts/simulate.ts` / `npm run challenges` |
 
 iOS native plugins live in `ios/App/CapApp-SPM/Sources/CapApp-SPM/`:
 `StoreKitPlugin.swift`, `GameCenterPlugin.swift`, `CloudKitPlugin.swift`.
@@ -224,9 +264,88 @@ Score-gated extras for normal cluster spawns:
 
 ## Challenge mode
 
-Three layers: roster (hand-authored, locked behind a 3-of-5 unlock
-gate), custom (player-authored, locally stored), community
-(player-published, hosted in iCloud).
+The challenge select screen (`ui/screens/challengeSelect.ts`) is two of the home
+tabs (see Home below): **Daily challenge** and **Challenge packs**. Packs holds the
+roster (hand-authored, locked behind a 3-of-5 unlock gate) plus custom
+(player-authored, locally stored) and community (player-published,
+hosted in iCloud) challenges. The tab and the open pack persist in
+`hexrain.challengeSelect.tab.v1` / `.pack.v1`.
+
+### Daily (`src/daily.ts`)
+
+One generated challenge per calendar day, the same for everyone, run
+through the normal `startChallenge()` pipeline as a synthetic
+`ChallengeDef` with id `daily:YYYY-MM-DD`.
+
+- **A day is a pure function of its date.** No feed, no network. The
+  generator is therefore content: `GEN_RULES` is a dated history —
+  retune by appending an entry that takes effect from a future day,
+  never by editing one. `tests/daily.test.ts` snapshots shipped days;
+  if that snapshot fails, do not update it.
+- **The week climbs**: difficulty Mon→Sun is `1,2,2,3,3,4,5`, with
+  `8 + 2×difficulty` waves. Spawn order is seeded by the id (same
+  per-wave `hashSeed` as the roster); physics outcomes still vary.
+  A daily always runs on `DIFFICULTY_CONFIG.medium`, whatever the menu's
+  endless difficulty is — one board, one set of rules.
+- **Day boundary is local midnight** (`todayLocal`). Day strings are
+  names, and arithmetic on them is UTC so DST can't skip one.
+- **Availability** (`dailyLock`): today + the previous 6 days are free
+  (`DAILY_FREE_WINDOW`); older days need `purchasedUnlock` (or debug),
+  except a day already played, which stays open. Nothing exists before
+  `DAILY_EPOCH`.
+- **Progress** lives in its own key, `hexrain.daily.v1`
+  (`{ days: { [day]: { best, bestPct, stars, attempts, completed } } }`).
+  It never touches `hexrain.challenges.v1`, block unlocks or block
+  achievements. Mirrored to a private `Progress`-type record named
+  `dailyProgress` (`syncDailyUp` / `pullDailyDown` in `cloudSync.ts`)
+  and **merged per day, best-of each field** (`mergeDailyProgress`) —
+  not last-write-wins, so two devices never lose each other's days.
+- **Leaderboard**: the generic `Score` record, key `daily:<day>`,
+  version = the generator rule's `version`. Shown on the intro screen.
+- **Entry points**: the home switch's Daily challenge tab (its note is
+  today's stars, % or "New today"), and `?daily=YYYY-MM-DD` deep links
+  (`Game.openDaily`; web query param + iOS universal link via the
+  second component in `public/.well-known/apple-app-site-association`).
+  An invalid or future day lands on today.
+- **Share**: daily complete / game-over screens have SHARE RESULT
+  (`shareDailyResult` in `share.ts`) — share sheet on iOS, clipboard
+  on desktop.
+- **Rollover**: `checkDayRollover` (30 s tick + on foreground)
+  re-renders when the local date changes.
+
+The intro, complete and challenge game-over screens share the select
+screen's flat chrome (role-named CSS variables scoped to `.cs`,
+`.challenge-intro`, `.challenge-gameover` at the end of `style.css`).
+The endless game-over is not restyled.
+
+### Home: one switch, three tabs
+
+`ui/components/homeChrome.ts` frames the three top-level screens:
+Endless (`screens/menu.ts`, state `menu`), Daily challenge and Challenge
+packs (`screens/challengeSelect.ts`, state `challengeSelect`). The switch
+at the top replaces Back buttons between them; `Game.openHomeTab` is the
+one way across. Learn to play and Settings sit at the bottom of all three
+and open sheets (`screens/homeSheets.ts`, `Game.homeSheet`):
+
+- **Settings**: SFX, music, achievements, replay hints, credits.
+- **Learn to play**: five cards, and the blocks guide.
+- The challenge editor opens from the Packs tab and returns there.
+
+The look follows Hex Walls' PuzzleKitUI (ModeSwitch, TeachSheet,
+SettingsSheet) but shares no code with it: that package is SwiftUI, and
+its web half has no UI.
+
+### Move slider
+
+`bindSlider` in `input.ts` is a relative drag from **anywhere** on the
+pad. Never make it ignore a touch (off the knob, or during the 3-2-1
+resume count): a touch ignored at the start is dead until it is lifted,
+and the handle looks stuck. While paused it is disabled but still follows
+the finger, so a thumb already down can drag as soon as play resumes.
+
+A **pack is a roster block** under a shelf name (`PACK_NAMES` in
+`challenges.ts`). Ids (`B-I`), the progress key and the unlock rule are
+unchanged, so pack names are copy and can be edited freely.
 
 ### Roster (`src/challenges.ts`)
 
@@ -345,7 +464,8 @@ bundle id). The schema lives in source control at
   `version`, `status` (`approved`|`pending`|`hidden`),
   `installCount`, `playCount`, `upvoteCount`, `reportCount`.
 - `Score` (public) — one row per (player, challenge); stores best
-  `score`, `pct`, and per-player `attempts` count. Upserted on every
+  `score`, `pct` (whole percent, 0–100; 1 means 100%, as builds up to
+  1.1 wrote it), and per-player `attempts` count. Upserted on every
   run end.
 - `Upvote` (public) — one row per (player, challenge). Existence = liked.
 - `Report` (public) — one row per (reporter, challenge). Consumed by

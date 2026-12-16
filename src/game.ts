@@ -1,5 +1,5 @@
 import { Bodies, Body, Composite, Engine, Events, type IEventCollision } from "matter-js";
-import { trackChallengeStart, trackPlayEnd, trackPlayStart } from "./analytics";
+import { trackChallengeStart, trackDailyStart, trackPlayEnd, trackPlayStart } from "./analytics";
 import { blobPalette, COIN_SHAPE, FallingCluster, hintPalette, kindLabel, pickShape } from "./cluster";
 import { ClusterPool } from "./clusterPool";
 import { DebrisHex } from "./debris";
@@ -49,6 +49,7 @@ import {
   challengeById,
   computeStarThresholds,
   loadChallengeProgress,
+  type ChallengeProgress,
   saveChallengeBest,
   saveChallengeCompletion,
   setPurchasedUnlock,
@@ -112,9 +113,24 @@ import {
 } from "./cloudSync";
 import { challengeContentHash, officialChallengeVersion } from "./challengeVersion";
 import { getUserRecordName, isCloudKitAvailable } from "./cloudKit";
-import { shareChallenge } from "./share";
+import { shareChallenge, shareDailyResult } from "./share";
 import { hashSeed, mulberry32, type Random } from "./rng";
 import { loadBool, loadJson, loadString, removeKey, saveBool, saveJson, saveString } from "./storage";
+import {
+  dailyChallenge,
+  dailyLock,
+  dailyRecord,
+  dailyStarThresholds,
+  dailyVersion,
+  dayOfDailyId,
+  formatDayShort,
+  isDailyChallenge,
+  isDay,
+  loadDailyProgress,
+  saveDailyRun,
+  todayLocal,
+  DAILY_EPOCH,
+} from "./daily";
 import { STORAGE_KEYS } from "./storageKeys";
 import { computeWaveParams, lateGameSpeedMul } from "./spawn";
 import {
@@ -158,8 +174,11 @@ import { BlocksGuide } from "./ui/screens/blocksGuide";
 import { UnlockShop } from "./ui/screens/unlockShop";
 import { ChallengeIntro } from "./ui/screens/challengeIntro";
 import { ChallengeComplete } from "./ui/screens/challengeComplete";
+import { Menu } from "./ui/screens/menu";
+import { Achievements, HomeSettings, Learn, type HomeSheet } from "./ui/screens/homeSheets";
+import type { HomeTab } from "./ui/components/homeChrome";
 import { GameOver } from "./ui/screens/gameOver";
-import { LeaderboardSheet } from "./ui/screens/leaderboardSheet";
+import { LeaderboardSheet, type LeaderboardRow, type LeaderboardYouRow } from "./ui/screens/leaderboardSheet";
 import { ReportSheet } from "./ui/screens/reportSheet";
 import { SingleChallenge } from "./ui/screens/singleChallenge";
 import { renderCommunityBody as renderCommunityBodyView } from "./ui/screens/communityBody";
@@ -387,7 +406,9 @@ export class Game {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private overlay: HTMLElement;
-  private menuOverlayHtml: string = "";
+  // The sheet open over the home tabs, and where Learn to play is up to.
+  private homeSheet: HomeSheet | null = null;
+  private learnPage = 0;
   private touchbar: HTMLElement;
   private sliderHandle: SliderHandle | null = null;
   private scoreEl: HTMLElement;
@@ -456,6 +477,9 @@ export class Game {
   // takes over the spawning, walls, and progression.
   private gameMode: GameMode = "endless";
   private activeChallenge: ChallengeDef | null = null;
+  // Daily tab: the day being looked at. null = today, so a session
+  // left open across midnight lands on the new day on its own.
+  private selectedDay: string | null = null;
   private challengeWaveIdx = 0;
   private challengeWaveTimer = 0;
   private challengeSlotTimer = 0;
@@ -740,10 +764,17 @@ export class Game {
     if (!ctx) throw new Error("Canvas 2D context unavailable");
     this.ctx = ctx;
     this.overlay = opts.overlay;
-    // Snapshot the menu's initial markup (set up in index.html) so
-    // renderMenu() can restore it after the overlay has been rewritten
-    // for paused / game-over screens.
-    this.menuOverlayHtml = this.overlay.innerHTML;
+    // The home screens (the three tabs) show the starfield through a
+    // lighter scrim. Every screen writes the overlay wholesale, so watch
+    // for the home frame rather than touching each renderer.
+    const markHome = () => {
+      const home = !!this.overlay.querySelector(":scope > .home");
+      this.overlay.classList.toggle("home-open", home);
+      document.body.classList.toggle("home-open", home);
+    };
+    if (typeof MutationObserver !== "undefined") {
+      new MutationObserver(markHome).observe(this.overlay, { childList: true });
+    }
     this.touchbar = opts.touchbar;
     this.scoreEl = opts.scoreEl;
     this.bestEl = opts.bestEl;
@@ -846,6 +877,12 @@ export class Game {
       if (!document.hidden) recoverResize();
     });
     window.addEventListener("pageshow", recoverResize);
+    // Midnight rollover for the daily: a slow tick while the page is
+    // open, plus an immediate check when the app comes back to front.
+    setInterval(() => this.checkDayRollover(), 30_000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) this.checkDayRollover();
+    });
     window.addEventListener("focus", recoverResize);
 
     if (isTouchDevice()) this.touchbar.classList.add("show");
@@ -890,10 +927,8 @@ export class Game {
     }
     if (movePadEl && moveKnobEl) {
       const sliderHandle = bindSlider(movePadEl, moveKnobEl, (value) => {
-        // While paused, ignore slider input entirely. The pad has
-        // pointer-events:none in its disabled state so new touches
-        // don't even fire — but if a touch was already in progress
-        // when pause started, we drop the values here.
+        // The slider is disabled while paused and sends no values, but a
+        // finger lifted then still reports its release.
         if (this.state === "paused") return;
         this.slideTarget = value;
         if (value !== null) {
@@ -1026,21 +1061,53 @@ export class Game {
         this.startOrRestart(startScore);
         return;
       }
-      // CHALLENGES menu button.
-      const challengesBtn = target?.closest('button[data-action="challenges"]') as HTMLButtonElement | null;
-      if (challengesBtn) {
+      // Home: the Endless / Daily / Packs switch.
+      const homeTabBtn = target?.closest('button[data-action="home-tab"]') as HTMLButtonElement | null;
+      if (homeTabBtn) {
         playSfx("click");
-        this.openChallengeSelect();
+        this.openHomeTab(homeTabBtn.dataset.tab as HomeTab);
         return;
       }
-      // CHALLENGE EDITOR menu button. Locked behind the unlock-all IAP;
-      // debug mode (?debug=1) unlocks it too so dev/testing doesn't need
-      // the IAP flag flipped in localStorage.
+      // Home: Settings / Achievements / Learn to play sheets.
+      const sheetBtn = target?.closest<HTMLElement>(
+        'button[data-action="open-settings"], button[data-action="open-achievements"], button[data-action="open-learn"]',
+      );
+      if (sheetBtn) {
+        playSfx("click");
+        this.learnPage = 0;
+        this.showHomeSheet(sheetBtn.dataset.action!.slice("open-".length) as HomeSheet);
+        return;
+      }
+      const learnPageBtn = target?.closest('button[data-action="learn-page"]') as HTMLButtonElement | null;
+      if (learnPageBtn) {
+        playSfx("click");
+        this.learnPage = Number(learnPageBtn.dataset.page);
+        this.renderHomeSheet();
+        return;
+      }
+      // The backdrop closes the sheet too, but not a tap inside it.
+      if (
+        target?.closest('button[data-action="close-home-sheet"]') ||
+        target?.matches('.modal-backdrop[data-action="close-home-sheet"]')
+      ) {
+        playSfx("click");
+        this.showHomeSheet(null);
+        return;
+      }
+      // Daily: share the result of the run just played.
+      const dailyShareBtn = target?.closest('button[data-action="daily-share"]') as HTMLButtonElement | null;
+      if (dailyShareBtn) {
+        playSfx("click");
+        void this.shareDaily(dailyShareBtn);
+        return;
+      }
+      // CHALLENGE EDITOR, on the Packs tab. Locked behind the unlock-all
+      // IAP; debug mode (?debug=1) unlocks it too so dev/testing doesn't
+      // need the IAP flag flipped in localStorage.
       const editorBtn = target?.closest('button[data-action="challenge-editor"]') as HTMLButtonElement | null;
       if (editorBtn) {
         playSfx("click");
-        const progress = loadChallengeProgress();
-        if (progress.purchasedUnlock || this.debugEnabled || this.isEditorTempUnlocked()) {
+        if (this.isEditorUnlocked()) {
           this.openEditorHome();
         } else {
           this.openUnlockShop();
@@ -1073,6 +1140,51 @@ export class Game {
       if (iapRestoreBtn) {
         playSfx("click");
         void this.handleIapRestore(iapRestoreBtn);
+        return;
+      }
+      // Daily: pick a day from the strip or the ‹ › buttons.
+      const dailySelectBtn = target?.closest('button[data-action="daily-select"]') as HTMLButtonElement | null;
+      if (dailySelectBtn) {
+        const day = dailySelectBtn.dataset.day;
+        if (!isDay(day) || day < DAILY_EPOCH || day > todayLocal()) return;
+        playSfx("click");
+        this.selectedDay = day;
+        if (this.state === "challengeSelect") this.renderChallengeSelect();
+        return;
+      }
+      // Daily: LEADERBOARD. The card's button names its day; the one on
+      // the complete / game-over screens means the day just played.
+      const dailyLbBtn = target?.closest('button[data-action="daily-leaderboard"]') as HTMLButtonElement | null;
+      if (dailyLbBtn) {
+        const active = this.activeChallenge;
+        const day = dailyLbBtn.dataset.day
+          ?? (active && isDailyChallenge(active) ? dayOfDailyId(active.id) : undefined);
+        if (!isDay(day)) return;
+        playSfx("click");
+        void this.openDailyLeaderboard(day);
+        return;
+      }
+      // Daily: PLAY. Re-checks the lock so a stale button can't open
+      // an archive day.
+      const dailyPlayBtn = target?.closest('button[data-action="daily-play"]') as HTMLButtonElement | null;
+      if (dailyPlayBtn) {
+        const day = dailyPlayBtn.dataset.day;
+        if (!isDay(day)) return;
+        const played = dailyRecord(loadDailyProgress(), day).attempts > 0;
+        if (dailyLock(day, todayLocal(), this.isDailyArchiveOpen(), played) !== "open") return;
+        playSfx("click");
+        this.selectedDay = day;
+        this.openChallengeIntro(dailyChallenge(day));
+        return;
+      }
+      // Packs: pick a pack from the shelf.
+      const packSelectBtn = target?.closest('button[data-action="pack-select"]') as HTMLButtonElement | null;
+      if (packSelectBtn) {
+        const n = Number(packSelectBtn.dataset.pack);
+        if (!Number.isInteger(n) || n < 1) return;
+        playSfx("click");
+        saveString(STORAGE_KEYS.challengeSelectPack, String(n));
+        if (this.state === "challengeSelect") this.renderChallengeSelect();
         return;
       }
       // Challenge card pick.
@@ -1235,9 +1347,8 @@ export class Game {
         return;
       }
       // Leaderboard sheet close (backdrop tap or × button).
-      // The endless main-menu modal is the only leaderboard modal
-      // left in the app; the per-challenge panel is inline on the
-      // intro screen.
+      // Two sheets share it: the endless one on the main menu and the
+      // daily one. Other challenges show theirs inline on the intro.
       const closeLbBtn = target?.closest('[data-action="close-leaderboard"]') as HTMLElement | null;
       if (closeLbBtn) {
         const insideSheet = closeLbBtn.classList.contains("modal-backdrop")
@@ -1245,7 +1356,8 @@ export class Game {
           : true;
         if (insideSheet) {
           playSfx("click");
-          this.closeEndlessLeaderboard();
+          if (document.getElementById("dailyLeaderboardHost")) this.closeDailyLeaderboard();
+          else this.closeEndlessLeaderboard();
         }
         return;
       }
@@ -1283,11 +1395,7 @@ export class Game {
             this.openChallengeSelect();
           }
         } else {
-          this.setGameMode("endless");
-          this.activeChallenge = null;
-          this.effectOverrides = null;
-          this.state = "menu";
-          this.renderMenu();
+          this.openHomeTab("endless");
         }
         return;
       }
@@ -2070,6 +2178,7 @@ export class Game {
     // menu without the player having to re-earn.
     void initGameCenter().then(() => {
       this.renderAchievementBadges();
+      if (this.homeSheet) this.renderHomeSheet();
     });
 
     // On iOS, tapping the BEST score opens the GameKit leaderboard, and
@@ -2217,7 +2326,7 @@ export class Game {
   private debugApplyMenu(): void {
     if (!this.debugEnabled) return;
     const playBtn = this.overlay.querySelector<HTMLButtonElement>(
-      'button.play-btn[data-action="play"]',
+      'button[data-action="play"]',
     );
     if (!playBtn) return;
     const wrap = document.createElement("label");
@@ -2406,6 +2515,9 @@ export class Game {
     rows: CommunityScore[];
   } | null = null;
 
+  // The daily leaderboard sheet. Null when closed.
+  private dailyLeaderboard: { day: string; loading: boolean; rows: CommunityScore[] } | null = null;
+
   // Cached CloudKit user record name. Resolved lazily on the first
   // leaderboard fetch so the intro panel can mark "this is me" rows
   // and skip the redundant you-row when the player is already in
@@ -2456,6 +2568,7 @@ export class Game {
     this.resetRunState(initialScore);
     this.state = "playing";
     this.overlay.classList.add("hidden");
+    this.setHudVisible(true);
     this.setScoreVisible(true);
     this.setPauseButtonVisible(true);
     this.setSliderEnabled(true);
@@ -2485,26 +2598,105 @@ export class Game {
   }
 
   private renderMenu(): void {
-    // Restore the menu markup — paused / game-over screens overwrite
-    // this.overlay.innerHTML, so without this the QUIT-to-menu path
-    // would leave the PAUSED text on screen.
-    this.overlay.innerHTML = this.menuOverlayHtml;
+    this.overlay.innerHTML = Menu.render(this.homeNotes());
     this.overlay.classList.remove("hidden");
     this.debugApplyMenu();
     this.bindTitleTapToggle();
-    this.renderAchievementBadges();
     this.refreshDifficultyButtons();
     this.syncBestDisplays();
-    this.refreshAudioToggles();
-    this.refreshChallengeEditorLock();
     this.refreshLeaderboardMenuButton();
-    // Score is always 0 on the menu — the BEST readout is the only
-    // useful number. Hide the score block until a run starts.
+    this.renderHomeSheet();
+    // The menu shows its own BEST, and the switch sits where the HUD is.
     this.setScoreVisible(false);
     this.setPauseButtonVisible(false);
-    this.setHudVisible(true);
+    this.setHudVisible(false);
     // Main menu — touchbar serves no purpose, hide it.
     this.setInPlay(false);
+  }
+
+  // ----- Home tabs and their sheets ------------------------------------
+
+  private openHomeTab(tab: HomeTab): void {
+    this.homeSheet = null;
+    this.setGameMode("endless");
+    this.activeChallenge = null;
+    this.effectOverrides = null;
+    if (tab === "endless") {
+      this.closeDailyLeaderboard();
+      this.reportSheet = null;
+      this.state = "menu";
+      this.renderMenu();
+      return;
+    }
+    // Coming to the daily from elsewhere means today, not the day that
+    // was last looked at.
+    if (tab === "daily" && this.currentHomeTab() !== "daily") this.selectedDay = null;
+    saveString(STORAGE_KEYS.challengeSelectTab, tab);
+    this.openChallengeSelect();
+  }
+
+  private currentHomeTab(): HomeTab {
+    if (this.state !== "challengeSelect") return "endless";
+    return loadString(STORAGE_KEYS.challengeSelectTab, "daily") === "packs" ? "packs" : "daily";
+  }
+
+  // The lines under Daily challenge and Challenge packs on the switch.
+  private homeNotes(): { dailyNote: string; packsNote: string } {
+    const rec = dailyRecord(loadDailyProgress(), todayLocal());
+    const done = loadChallengeProgress().completed;
+    const roster = getEffectiveChallenges();
+    return {
+      dailyNote: rec.completed
+        ? `${"★".repeat(rec.stars)}${"☆".repeat(3 - rec.stars)}`
+        : rec.attempts > 0 ? `${rec.bestPct}% today` : "New today",
+      packsNote: `${roster.filter((c) => done.includes(c.id)).length}/${roster.length} solved`,
+    };
+  }
+
+  // Update the notes in place, so a sheet open over the menu stays put.
+  private refreshHomeNotes(): void {
+    const { dailyNote, packsNote } = this.homeNotes();
+    const set = (tab: HomeTab, text: string) => {
+      const el = this.overlay.querySelector(`.cs-tab[data-tab="${tab}"] .cs-tab-sub`);
+      if (el) el.textContent = text;
+    };
+    set("daily", dailyNote);
+    set("packs", packsNote);
+  }
+
+  private showHomeSheet(sheet: HomeSheet | null): void {
+    this.homeSheet = sheet;
+    this.renderHomeSheet();
+  }
+
+  // Mounted inside the overlay so its delegated click listener catches
+  // taps in the sheet. Called after every home render, which wipes it.
+  private renderHomeSheet(): void {
+    const scroll = document.querySelector("#homeSheetHost .modal-sheet")?.scrollTop ?? 0;
+    document.getElementById("homeSheetHost")?.remove();
+    if (!this.homeSheet) return;
+    const host = document.createElement("div");
+    host.id = "homeSheetHost";
+    const earned = new Set(getEarnedAchievements().map((m) => m.id));
+    if (this.homeSheet === "settings") {
+      host.innerHTML = HomeSettings.render({
+        sfxOn: isSfxOn(),
+        musicOn: isMusicOn(),
+        earned: earned.size,
+        total: ACHIEVEMENT_LIST.length,
+      });
+    } else if (this.homeSheet === "achievements") {
+      host.innerHTML = Achievements.render({
+        rows: ACHIEVEMENT_LIST.map((m) => ({ ...m, earned: earned.has(m.id) })),
+      });
+    } else {
+      const props = { page: this.learnPage, touch: isTouchDevice() };
+      host.innerHTML = Learn.render(props);
+      Learn.bind?.(host, props);
+    }
+    this.overlay.appendChild(host);
+    const el = host.querySelector(".modal-sheet");
+    if (el && this.homeSheet === "achievements") el.scrollTop = scroll;
   }
 
   private setScoreVisible(visible: boolean): void {
@@ -2584,7 +2776,6 @@ export class Game {
     }
     if (this.state === "menu") {
       this.refreshDifficultyButtons();
-      this.refreshChallengeEditorLock();
     }
   }
 
@@ -2600,18 +2791,8 @@ export class Game {
     btn.hidden = !isGameCenterAvailable();
   }
 
-  // Mirror the locked/unlocked state of the IAP onto the menu's
-  // CHALLENGE EDITOR button. Locked → adds a lock-icon prefix and a
-  // `.locked` class; unlocked → plain label. Click handler routes to
-  // the unlock shop when locked, the editor otherwise.
-  private refreshChallengeEditorLock(): void {
-    const btn = this.overlay.querySelector<HTMLButtonElement>('button[data-action="challenge-editor"]');
-    if (!btn) return;
-    const unlocked = loadChallengeProgress().purchasedUnlock || this.debugEnabled || this.isEditorTempUnlocked();
-    btn.classList.toggle("locked", !unlocked);
-    btn.innerHTML = unlocked
-      ? "CHALLENGE EDITOR"
-      : '<span class="play-btn-lock" aria-hidden="true">🔒</span> CHALLENGE EDITOR';
+  private isEditorUnlocked(): boolean {
+    return loadChallengeProgress().purchasedUnlock || this.debugEnabled || this.isEditorTempUnlocked();
   }
 
   // Briefly replace the button label with a status string, then revert.
@@ -2654,7 +2835,10 @@ export class Game {
     }
   }
 
+  private blocksReturnTab: HomeTab = "endless";
+
   private openBlocksGuide(): void {
+    this.blocksReturnTab = this.currentHomeTab();
     this.state = "blocksGuide";
     this.setScoreVisible(false);
     this.setPauseButtonVisible(false);
@@ -2664,9 +2848,11 @@ export class Game {
     this.overlay.classList.remove("hidden");
   }
 
+  // Back to the Learn to play page it was opened from.
   private closeBlocksGuide(): void {
-    this.state = "menu";
-    this.renderMenu();
+    const sheet = this.homeSheet;
+    this.openHomeTab(this.blocksReturnTab);
+    this.showHomeSheet(sheet);
   }
 
   private renderBlocksGuide(): void {
@@ -2697,8 +2883,7 @@ export class Game {
     this.editorDialog = null;
     this.editorDialogWaveIdx = null;
     this.setEditorActive(false);
-    this.state = "menu";
-    this.renderMenu();
+    this.openHomeTab("packs");
   }
 
   // Hide the play canvas + clear leftover physics bodies while the
@@ -4166,6 +4351,7 @@ export class Game {
     // Modal state from a prior visit shouldn't carry over — close any
     // open report sheets before re-rendering.
     this.reportSheet = null;
+    this.closeDailyLeaderboard();
     this.renderChallengeSelect();
     this.overlay.classList.remove("hidden");
     // Kick off the StoreKit product fetch the first time the player visits
@@ -4189,6 +4375,7 @@ export class Game {
     // off the new fetch — otherwise a fast PLAY → BACK → another
     // PLAY would briefly show last challenge's rows.
     this.introLeaderboard = null;
+    this.closeDailyLeaderboard();
     this.renderChallengeIntro();
     void this.loadIntroLeaderboard(def);
   }
@@ -4216,14 +4403,29 @@ export class Game {
     // even if installedFrom is somehow set (defense vs. own-install).
     const authoredCustoms = allCustoms.filter((c) => !c.installedFrom || !!c.publishedRecordName);
     const installedCustoms = allCustoms.filter((c) => !!c.installedFrom && !c.publishedRecordName);
-    const showMyChallenges =
-      progress.purchasedUnlock || this.debugEnabled || this.isEditorTempUnlocked();
+    const showMyChallenges = this.isEditorUnlocked();
     // Preserve scroll across re-renders triggered by section
     // collapse/expand, sort chip selection, async community refresh,
     // etc. Replacing innerHTML otherwise snaps the user back to the
     // top mid-scroll. Browser clamps to max-scroll if content shrank.
-    const scrollY = this.overlay.scrollTop;
+    const body = this.overlay.querySelector<HTMLElement>("[data-home-body]");
+    const shownTab = this.overlay.querySelector<HTMLElement>(".home")?.dataset.tab;
+    const today = todayLocal();
+    const selectedDay =
+      this.selectedDay && this.selectedDay >= DAILY_EPOCH && this.selectedDay <= today
+        ? this.selectedDay
+        : today;
+    const tab = loadString(STORAGE_KEYS.challengeSelectTab, "daily") === "packs" ? "packs" : "daily";
+    const scrollY = body && shownTab === tab ? body.scrollTop : 0;
     this.overlay.innerHTML = renderChallengeSelectView({
+      tab,
+      ...this.homeNotes(),
+      editorUnlocked: showMyChallenges,
+      today,
+      selectedDay,
+      dailyProgress: loadDailyProgress(),
+      archiveOpen: this.isDailyArchiveOpen(),
+      selectedPack: this.selectedPackNumber(progress),
       progress,
       challenges: getEffectiveChallenges(),
       updatedIds: getOverriddenUnseenIds(),
@@ -4253,10 +4455,94 @@ export class Game {
       leaderboardSheetHtml: "",
       reportSheetHtml: this.renderReportSheetHtml(),
     });
-    this.overlay.scrollTop = scrollY;
-    if (isCommunityReadable() && !this.communityLoaded && !this.communityLoading) {
+    const newBody = this.overlay.querySelector<HTMLElement>("[data-home-body]");
+    if (newBody) newBody.scrollTop = scrollY;
+    this.renderHomeSheet();
+    if (this.dailyLeaderboard) this.renderDailyLeaderboard();
+    // The strip and the shelf scroll sideways; a re-render rebuilds
+    // them at scrollLeft 0, so put the selected tile back in view.
+    const picked = this.overlay.querySelector<HTMLElement>(".cs-tile.selected, .cs-pack.selected");
+    const rail = picked?.parentElement;
+    if (picked && rail) {
+      rail.scrollLeft = picked.offsetLeft - (rail.clientWidth - picked.offsetWidth) / 2;
+    }
+    // Community lives under the Packs tab; don't fetch it for a
+    // player who only came for the daily.
+    if (tab === "packs" && isCommunityReadable() && !this.communityLoaded && !this.communityLoading) {
       void this.refreshCommunity();
     }
+  }
+
+  // Open the challenge select on the Daily tab at a given day. Used by
+  // the menu button and by `?daily=` deep links (main.ts). A day that
+  // doesn't exist — malformed, before the epoch, or still in the
+  // future for this player's clock — lands on today instead. Ignored
+  // mid-run: a link tapped during play must not throw the run away.
+  openDaily(day: string): void {
+    if (this.state === "playing" || this.state === "paused") return;
+    const today = todayLocal();
+    this.selectedDay = isDay(day) && day >= DAILY_EPOCH && day <= today ? day : today;
+    saveString(STORAGE_KEYS.challengeSelectTab, "daily");
+    // A link can arrive on any screen, the editor included.
+    this.editingCustom = null;
+    this.editorDialog = null;
+    this.setEditorActive(false);
+    this.singleChallenge = null;
+    this.homeSheet = null;
+    this.setGameMode("endless");
+    this.activeChallenge = null;
+    this.effectOverrides = null;
+    this.openChallengeSelect();
+  }
+
+  private async shareDaily(btn: HTMLButtonElement): Promise<void> {
+    const def = this.activeChallenge;
+    if (!def || !isDailyChallenge(def)) return;
+    const day = dayOfDailyId(def.id);
+    const completed = this.state === "challengeComplete";
+    const outcome = await shareDailyResult({
+      day,
+      dayLabel: formatDayShort(day),
+      name: def.name,
+      score: this.score,
+      stars: completed ? awardStars(this.score, dailyStarThresholds(day)) : 0,
+      completed,
+      pct: Math.max(0, Math.min(99, Math.floor(this.progress * 100))),
+    });
+    if (outcome === "copied" || outcome === "failed") {
+      const original = btn.textContent;
+      btn.textContent = outcome === "copied" ? "Copied" : "Couldn't share";
+      setTimeout(() => { if (btn.isConnected) btn.textContent = original; }, 1400);
+    }
+  }
+
+  // The daily turns over at local midnight. A screen left open across
+  // it should show the new day without a relaunch: re-render when the
+  // date has moved, and follow "today" if that is what was selected.
+  private lastSeenDay = todayLocal();
+  private checkDayRollover(): void {
+    const today = todayLocal();
+    if (today === this.lastSeenDay) return;
+    if (this.selectedDay === this.lastSeenDay) this.selectedDay = null;
+    this.lastSeenDay = today;
+    if (this.state === "challengeSelect") this.renderChallengeSelect();
+    else if (this.state === "menu") this.refreshHomeNotes();
+  }
+
+  // Days older than the free window open with the unlock-all purchase
+  // (or debug), the same switch that opens every pack.
+  private isDailyArchiveOpen(): boolean {
+    return loadChallengeProgress().purchasedUnlock || this.debugEnabled;
+  }
+
+  // Which pack the Packs tab shows. The player's last pick if it is
+  // still valid; otherwise the furthest unlocked pack, which is where
+  // somebody returning to the game left off.
+  private selectedPackNumber(progress: ChallengeProgress): number {
+    const count = Math.max(...CHALLENGES.map((c) => c.block));
+    const saved = Number(loadString(STORAGE_KEYS.challengeSelectPack, ""));
+    if (Number.isInteger(saved) && saved >= 1 && saved <= count) return saved;
+    return Math.max(1, ...progress.unlockedBlocks.filter((b) => b <= count));
   }
 
   // ----- Community challenges -------------------------------------------
@@ -4303,7 +4589,15 @@ export class Game {
     if (this.state === "challengeSelect") this.renderChallengeSelect();
   }
 
+  // The cold-launch pull can merge in daily results from another device;
+  // the menu's daily status line shows them too.
+  refreshAfterCloudPull(): void {
+    this.refreshChallengeSelectIfOpen();
+    if (this.state === "menu") this.refreshHomeNotes();
+  }
+
   async openSingleChallenge(recordName: string, origin: "menu" | "challengeSelect" = "menu"): Promise<void> {
+    this.homeSheet = null;
     this.singleChallenge = { recordName, challenge: null, error: null, origin };
     this.state = "communitySingle";
     this.setScoreVisible(false);
@@ -4630,6 +4924,12 @@ export class Game {
   // fetches the top-N from CloudKit, then asks the intro renderer to
   // refresh.
   private resolveChallengeLeaderboardKey(def: ChallengeDef): { key: string; version: number } | null {
+    // Daily: one board per day. The id already is `daily:<day>`, and
+    // the version is the generator's, so a retuned generator starts a
+    // clean board instead of mixing scores from two different rains.
+    if (isDailyChallenge(def)) {
+      return { key: def.id, version: dailyVersion(dayOfDailyId(def.id)) };
+    }
     if (isCustomChallenge(def)) {
       const custom = getCustomChallenge(def.id);
       if (!custom) return null;
@@ -4716,6 +5016,71 @@ export class Game {
     if (this.state === "challengeIntro") this.renderChallengeIntro();
   }
 
+  // CloudKit rows → renderer rows. The local player's row is marked in
+  // place; when they're not in the top N, a YOU row carries their local
+  // best. Match by CK player record name when we have one; fall back to
+  // display-name match for the (rare) pre-auth case.
+  private leaderboardRows(
+    source: CommunityScore[],
+    localBest: number,
+  ): { rows: LeaderboardRow[]; youRow: LeaderboardYouRow | null } {
+    const playerId = this.cloudPlayerId;
+    const playerName = getGameCenterDisplayName() ?? "YOU";
+    const meIndex = source.findIndex((r) =>
+      playerId ? r.playerId === playerId : r.playerName === playerName,
+    );
+    return {
+      rows: source.map((r, i) => ({
+        playerName: r.playerName,
+        score: r.score,
+        attempts: r.attempts,
+        isYou: i === meIndex,
+      })),
+      youRow: meIndex < 0 && localBest > 0 ? { rank: null, score: localBest, playerName } : null,
+    };
+  }
+
+  // One day's leaderboard, as a sheet over the daily card or the
+  // complete / game-over screen.
+  private async openDailyLeaderboard(day: string): Promise<void> {
+    if (!isCommunityReadable()) return;
+    const lb = { day, loading: true, rows: [] as CommunityScore[] };
+    this.dailyLeaderboard = lb;
+    this.renderDailyLeaderboard();
+    if (this.cloudPlayerId === null) this.cloudPlayerId = await getUserRecordName();
+    const rows = await cloudTopScoresByKey(dailyChallenge(day).id, dailyVersion(day), SCORE_TOP_N);
+    // Closed, reopened on another day, or navigated away meanwhile.
+    if (this.dailyLeaderboard !== lb) return;
+    if (!document.getElementById("dailyLeaderboardHost")) {
+      this.dailyLeaderboard = null;
+      return;
+    }
+    lb.rows = rows;
+    lb.loading = false;
+    this.renderDailyLeaderboard();
+  }
+
+  private closeDailyLeaderboard(): void {
+    this.dailyLeaderboard = null;
+    document.getElementById("dailyLeaderboardHost")?.remove();
+  }
+
+  private renderDailyLeaderboard(): void {
+    const lb = this.dailyLeaderboard;
+    document.getElementById("dailyLeaderboardHost")?.remove();
+    if (!lb) return;
+    const best = dailyRecord(loadDailyProgress(), lb.day).best;
+    const host = document.createElement("div");
+    host.id = "dailyLeaderboardHost";
+    host.innerHTML = LeaderboardSheet.render({
+      title: "Daily leaderboard",
+      subtitle: `${dailyChallenge(lb.day).name} · ${formatDayShort(lb.day)}`,
+      loading: lb.loading,
+      ...this.leaderboardRows(lb.rows, lb.loading ? 0 : best),
+    });
+    this.overlay.appendChild(host);
+  }
+
   private openReportDialog(recordName: string): void {
     this.reportSheet = { recordName, reason: "inappropriate_name", note: "" };
     if (this.state === "challengeSelect") this.renderChallengeSelect();
@@ -4754,9 +5119,10 @@ export class Game {
     const isInstalledCommunity = !!customRecord?.installedFrom;
     const isOwnPublished = !!customRecord?.publishedRecordName && !customRecord?.installedFrom;
     const isOwnDraft = isOwnPublished && customRecord ? this.hasUnpublishedDraft(customRecord) : false;
+    const isDaily = isDailyChallenge(def);
     const idLabel = isCustom
       ? (isInstalledCommunity ? "COMMUNITY" : isOwnDraft ? "DRAFT" : isOwnPublished ? "PUBLISHED" : "CUSTOM")
-      : def.id;
+      : isDaily ? `DAILY · ${formatDayShort(dayOfDailyId(def.id))}` : def.id;
     let byline: string | undefined;
     if (isInstalledCommunity && customRecord?.installedAuthorName) {
       byline = `by ${customRecord.installedAuthorName}`;
@@ -4771,6 +5137,10 @@ export class Game {
     if (isCustom && customRecord) {
       best = customRecord.best;
       stars = customRecord.starsEarned;
+    } else if (isDaily) {
+      const rec = dailyRecord(loadDailyProgress(), dayOfDailyId(def.id));
+      best = rec.best;
+      stars = rec.stars as 0 | 1 | 2 | 3;
     } else if (!isCustom) {
       const progress = loadChallengeProgress();
       best = progress.best[def.id] ?? 0;
@@ -4796,30 +5166,7 @@ export class Game {
       const matches = lbState
         && lbState.challengeKey === resolved.key
         && lbState.challengeVersion === resolved.version;
-      const playerId = this.cloudPlayerId;
-      const playerName = getGameCenterDisplayName() ?? "YOU";
-      // Mark the local player's row in-place so the renderer can
-      // highlight it and the redundant YOU row below the top-N
-      // collapses. Match by CK player record name when we have one;
-      // fall back to display-name match for the (rare) pre-auth case.
-      const sourceRows = matches ? lbState!.rows : [];
-      const meIndex = sourceRows.findIndex((r) =>
-        playerId ? r.playerId === playerId : r.playerName === playerName,
-      );
-      const rows = sourceRows.map((r, i) => ({
-        playerName: r.playerName,
-        score: r.score,
-        attempts: r.attempts,
-        isYou: i === meIndex,
-      }));
-      // YOU row: only when the player isn't already represented in
-      // top-N AND they have a local best. Use the *higher* of cloud-
-      // visible score (none, since we're not in top-N) and local
-      // best — i.e. just the local best.
-      const localBest = best;
-      const youRow = (matches && meIndex < 0 && localBest > 0)
-        ? { rank: null, score: localBest, playerName }
-        : null;
+      const { rows, youRow } = this.leaderboardRows(matches ? lbState!.rows : [], matches ? best : 0);
       leaderboardProp = {
         loading: !matches || (lbState?.loading ?? true),
         rows,
@@ -4850,12 +5197,16 @@ export class Game {
     const isCustom = isCustomChallenge(def);
     const customRecord = isCustom ? getCustomChallenge(def.id) : undefined;
     const progress = loadChallengeProgress();
-    const best = isCustom ? (customRecord?.best ?? 0) : (progress.best[def.id] ?? 0);
+    const isDaily = isDailyChallenge(def);
+    const day = isDaily ? dayOfDailyId(def.id) : "";
+    const best = isCustom
+      ? (customRecord?.best ?? 0)
+      : isDaily ? dailyRecord(loadDailyProgress(), day).best : (progress.best[def.id] ?? 0);
     const thresholds = isCustom && customRecord
       ? customRecord.stars
-      : (getOverrideStars(def.id) ?? computeStarThresholds(def));
+      : isDaily ? dailyStarThresholds(day) : (getOverrideStars(def.id) ?? computeStarThresholds(def));
     const props = {
-      idLabel: isCustom ? "CUSTOM" : def.id,
+      idLabel: isCustom ? "CUSTOM" : isDaily ? `DAILY · ${formatDayShort(day)}` : def.id,
       name: def.name,
       score: this.score,
       best,
@@ -4863,6 +5214,8 @@ export class Game {
       thresholds,
       earnedStars: awardStars(this.score, thresholds),
       newlyUnlocked,
+      canShare: isDaily,
+      canShowLeaderboard: isDaily && isCommunityReadable(),
       onStarPop: (_i: number, earned: boolean) => {
         if (earned) playSfx("impact");
       },
@@ -4881,9 +5234,7 @@ export class Game {
   }
 
   private setSliderEnabled(enabled: boolean): void {
-    const movePadEl = document.getElementById("movepad");
-    if (!movePadEl) return;
-    movePadEl.classList.toggle("disabled", !enabled);
+    this.sliderHandle?.setEnabled(enabled);
   }
 
   // Toggle a body-level `in-play` class so CSS can hide the bottom
@@ -5082,13 +5433,18 @@ export class Game {
   private renderGameOver(): void {
     if (this.gameMode === "challenge" && this.activeChallenge) {
       const def = this.activeChallenge;
-      const best = loadChallengeProgress().best[def.id] ?? 0;
+      const isDaily = isDailyChallenge(def);
+      const best = isDaily
+        ? dailyRecord(loadDailyProgress(), dayOfDailyId(def.id)).best
+        : loadChallengeProgress().best[def.id] ?? 0;
       this.overlay.innerHTML = GameOver.render({
         mode: "challenge",
         score: this.score,
         best,
         challengeName: def.name,
-        challengeId: def.id,
+        challengeId: isDaily ? formatDayShort(dayOfDailyId(def.id)) : def.id,
+        canShare: isDaily,
+        canShowLeaderboard: isDaily && isCommunityReadable(),
         challengeProgress: this.progress,
       });
       this.overlay.classList.remove("hidden");
@@ -5119,6 +5475,8 @@ export class Game {
         this.beginChallengeStart(this.activeChallenge);
         return;
       }
+      // Enter on an open sheet is for its buttons, not for PLAY.
+      if (this.homeSheet) return;
       if (this.state === "menu" || this.state === "gameover") {
         this.setGameMode("endless");
         this.activeChallenge = null;
@@ -7136,7 +7494,8 @@ export class Game {
       ? String(opts.seed >>> 0)
       : def.id;
     this.beginChallengeWave();
-    trackChallengeStart(def.block);
+    if (isDailyChallenge(def)) trackDailyStart();
+    else trackChallengeStart(def.block);
     // First run on an overridden roster challenge clears its UPDATED
     // pill. Custom-challenge ids are filtered out by markBadgeSeen
     // (no-op when no override exists for the id).
@@ -7536,6 +7895,18 @@ export class Game {
       return;
     }
 
+    // Daily: banks into its own store (hexrain.daily.v1). Roster
+    // progress, unlock gates and block achievements are not involved.
+    if (isDailyChallenge(def)) {
+      saveDailyRun(dayOfDailyId(def.id), this.score, 1, true);
+      this.submitDailyScore(def, this.score, 1);
+      this.state = "challengeComplete";
+      this.setPauseButtonVisible(false);
+      stopMusic();
+      this.renderChallengeComplete([]);
+      return;
+    }
+
     const beforeUnlocked = new Set(loadChallengeProgress().unlockedBlocks);
     const thresholds = getOverrideStars(def.id) ?? computeStarThresholds(def);
     const stars = awardStars(this.score, thresholds);
@@ -7593,6 +7964,21 @@ export class Game {
     );
   }
 
+  // Push a daily score to CloudKit: one board per day, keyed by the
+  // daily id. Same max(thisRun, localBest) catch-up as the others.
+  private submitDailyScore(def: ChallengeDef, score: number, pct: number): void {
+    if (!isCloudKitAvailable()) return;
+    const day = dayOfDailyId(def.id);
+    const rec = dailyRecord(loadDailyProgress(), day);
+    void submitChallengeScore(
+      def.id,
+      dailyVersion(day),
+      getGameCenterDisplayName() ?? "Anonymous",
+      Math.max(score, rec.best),
+      Math.max(pct, rec.bestPct / 100),
+    );
+  }
+
   // Push a custom-challenge score to CloudKit. The same row is keyed
   // by either the source (`installedFrom`) or the author's own
   // publish (`publishedRecordName`) so authors playing their own
@@ -7627,6 +8013,11 @@ export class Game {
       saveCustomChallengeRun(def.id, this.score, this.progress, 0);
       const custom = getCustomChallenge(def.id);
       if (custom) this.submitCustomScore(custom, this.score, this.progress);
+      return;
+    }
+    if (isDailyChallenge(def)) {
+      saveDailyRun(dayOfDailyId(def.id), this.score, this.progress, false);
+      this.submitDailyScore(def, this.score, this.progress);
       return;
     }
     saveChallengeBest(def.id, this.score, this.progress);
@@ -7800,7 +8191,12 @@ export class Game {
   // Challenge content has its own CloudKit override channel via
   // officialOverrides; this getter is not the seam for that.
   private cfg(): DifficultyConfig {
-    if (this.gameMode === "challenge") return DIFFICULTY_CONFIG[this.difficulty];
+    if (this.gameMode === "challenge") {
+      // The daily is one board for everyone, so the menu's endless
+      // difficulty must not change it (PAINFUL alone moves dangerSize).
+      if (isDailyChallenge(this.activeChallenge)) return DIFFICULTY_CONFIG.medium;
+      return DIFFICULTY_CONFIG[this.difficulty];
+    }
     return this.endlessSnapshot.config;
   }
 
@@ -8682,6 +9078,12 @@ export class Game {
 
     // Two-plane parallax starfield, drawn first so everything else covers it.
     this.drawStarfield();
+
+    // Behind the home screens the canvas is a backdrop: stars only, no
+    // board, rail or practice player.
+    if (document.body.classList.contains("home-open") && this.state !== "playing" && this.state !== "paused") {
+      return;
+    }
 
     // Board background — translucent so the starfield (and nebula at
     // higher scores) reads through the play area rather than being a

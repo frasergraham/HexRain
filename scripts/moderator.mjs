@@ -597,7 +597,9 @@ async function listScores(_cfg, args) {
     b.rows.forEach((r, i) => {
       const rank = String(i + 1).padStart(2);
       const score = String(r.score).padStart(6);
-      const pct = String(Math.round((r.pct ?? 0) * 100)).padStart(3);
+      // Whole percent; rows from builds up to 1.1 hold 1 for "finished".
+      const stored = r.pct ?? 0;
+      const pct = String(Math.round(stored <= 1 ? stored * 100 : stored)).padStart(3);
       const attempts = String(r.attempts).padStart(7);
       console.log(`    ${rank}    ${score}  ${pct}%  ${attempts}   ${r.playerName}`);
     });

@@ -89,6 +89,11 @@ export function trackChallengeStart(block: number): void {
   trackAnyPlayStart();
 }
 
+export function trackDailyStart(): void {
+  send("challenge-start-daily", "Challenge start (daily)");
+  trackAnyPlayStart();
+}
+
 // Any-mode play counter. Single event name so the GoatCounter dashboard
 // shows a flat total of game launches across endless + challenge modes.
 function trackAnyPlayStart(): void {

@@ -137,6 +137,23 @@ export async function fetchRecord(db: CloudKitDb, recordName: string): Promise<C
   }
 }
 
+// As fetchRecord, but tells "no such record" (ok, record null) from "the
+// fetch failed" (not ok). A caller about to overwrite a record with a
+// merge of it needs the difference.
+export async function fetchRecordChecked(
+  db: CloudKitDb,
+  recordName: string,
+): Promise<{ ok: boolean; record: CloudKitRecord | null }> {
+  if (!isIOS()) return { ok: false, record: null };
+  try {
+    const record = await Plugin.fetch({ db, recordName });
+    return { ok: true, record: record && record.fields ? record : null };
+  } catch (err) {
+    console.warn(`[cloudKit] fetch ${db}/${recordName} failed:`, err);
+    return { ok: false, record: null };
+  }
+}
+
 export async function upsertRecord(
   db: CloudKitDb,
   recordType: string,

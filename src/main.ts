@@ -44,7 +44,26 @@ function challengeFromUrl(raw: string | null | undefined): string | null {
   }
 }
 
-const sharedChallenge = new URLSearchParams(window.location.search).get("challenge");
+// `?daily=YYYY-MM-DD` — a shared daily result. Same two entry points.
+function dailyFromUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    return new URL(raw, window.location.origin).searchParams.get("daily");
+  } catch {
+    return null;
+  }
+}
+
+// Read both before either strips the query string. A link carrying both
+// lands on the challenge, which opens last.
+const launchParams = new URLSearchParams(window.location.search);
+const sharedDaily = launchParams.get("daily");
+const sharedChallenge = launchParams.get("challenge");
+if (sharedDaily) {
+  window.history.replaceState({}, "", window.location.pathname);
+  game.openDaily(sharedDaily);
+}
+
 if (sharedChallenge) {
   window.history.replaceState({}, "", window.location.pathname);
   void game.openSingleChallenge(sharedChallenge, "menu");
@@ -56,12 +75,16 @@ if (sharedChallenge) {
 void App.getLaunchUrl().then((u) => {
   const id = challengeFromUrl(u?.url);
   if (id) void game.openSingleChallenge(id, "menu");
+  const day = dailyFromUrl(u?.url);
+  if (day) game.openDaily(day);
 });
 
 // Warm taps: subscribe for the rest of the app lifetime.
 void App.addListener("appUrlOpen", ({ url }) => {
   const id = challengeFromUrl(url);
   if (id) void game.openSingleChallenge(id, "menu");
+  const day = dailyFromUrl(url);
+  if (day) game.openDaily(day);
 });
 
 // Cold-launch CloudKit sync. Personal sync (private DB) needs an
@@ -75,7 +98,7 @@ void App.addListener("appUrlOpen", ({ url }) => {
 // the new data without a manual back-and-forth.
 void (async () => {
   await Promise.all([
-    pullProgressDown().then(() => game.refreshChallengeSelectIfOpen()),
+    pullProgressDown().then(() => game.refreshAfterCloudPull()),
     pullOfficialOverrides().then(() => game.refreshChallengeSelectIfOpen()),
     pullEndlessBalanceConfig(),
   ]);

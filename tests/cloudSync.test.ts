@@ -4,7 +4,7 @@
 // shape and not corrupt each other.
 
 import { beforeEach, describe, expect, it } from "vitest";
-import { writeLocalProgressFromCloud } from "../src/cloudSync";
+import { decodeScorePct, encodeScorePct, writeLocalProgressFromCloud } from "../src/cloudSync";
 import {
   loadChallengeProgress,
   saveChallengeBest,
@@ -75,5 +75,27 @@ describe("cloudSync writeLocalProgressFromCloud + challenges.save round-trip", (
     saveChallengeBest("1-1", 100, 0.5);
     writeLocalProgressFromCloud(JSON.stringify({ v: 99, best: { "1-1": 9999 } }), Date.now());
     expect(loadChallengeProgress().best["1-1"]).toBe(100);
+  });
+});
+
+describe("Score.pct (INT64 in CloudKit)", () => {
+  it("always writes a whole percent, and never the legacy 1", () => {
+    for (let i = 0; i <= 1000; i++) {
+      const stored = encodeScorePct(i / 1000);
+      expect(Number.isInteger(stored)).toBe(true);
+      expect(stored).not.toBe(1);
+    }
+    expect(encodeScorePct(0.63)).toBe(63);
+    expect(encodeScorePct(0.29)).toBe(29);
+    expect(encodeScorePct(0.997)).toBe(99);
+    expect(encodeScorePct(1)).toBe(100);
+    expect(encodeScorePct(1.5)).toBe(100);
+  });
+
+  it("reads old rows, where 1 is a finished run, as 100", () => {
+    expect(decodeScorePct(1)).toBe(100);
+    expect(decodeScorePct(0)).toBe(0);
+    expect(decodeScorePct(63)).toBe(63);
+    expect(decodeScorePct(100)).toBe(100);
   });
 });

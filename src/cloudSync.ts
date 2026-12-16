@@ -14,8 +14,10 @@
 //   3. Live updates: keep installed copies in sync via a CKQuery
 //      subscription on the published-challenge record names.
 
+import { loadDailyProgress, mergeDailyProgress } from "./daily";
 import {
   fetchRecord as nativeFetchRecord,
+  fetchRecordChecked,
   getAccountStatus,
   getUserRecordName,
   isAccountReady,
@@ -152,10 +154,67 @@ async function doSyncProgressUp(): Promise<void> {
   }
 }
 
+// Daily results (hexrain.daily.v1) mirror to a record of their own —
+// same `Progress` type, so no schema change, but a different record
+// name, so nothing about the roster progress record is touched. The
+// push merges the cloud copy in first: two devices that both played
+// offline each keep the other's days instead of the later one winning.
+const DAILY_RECORD_NAME = "dailyProgress";
+let dailySyncTimer: ReturnType<typeof setTimeout> | null = null;
+let dailySyncInFlight = false;
+let dailySyncDirty = false;
+
+export function syncDailyUp(): void {
+  if (!isCloudKitAvailable()) return;
+  if (dailySyncTimer) clearTimeout(dailySyncTimer);
+  dailySyncTimer = setTimeout(() => {
+    dailySyncTimer = null;
+    void doSyncDailyUp();
+  }, PROGRESS_DEBOUNCE_MS);
+}
+
+async function doSyncDailyUp(): Promise<void> {
+  // A result banked while a push is in flight goes out in a follow-up
+  // push rather than waiting for the next run to end.
+  if (dailySyncInFlight) {
+    dailySyncDirty = true;
+    return;
+  }
+  if (!(await isCloudReady())) return;
+  dailySyncInFlight = true;
+  try {
+    // Never push without having merged the cloud copy first: a failed
+    // fetch followed by a successful write would replace every other
+    // device's days with this device's. The next run retries.
+    if (!(await pullDailyDown())) return;
+    await upsertRecord("private", PROGRESS_RECORD_TYPE, DAILY_RECORD_NAME, {
+      payload: JSON.stringify(loadDailyProgress()),
+      modifiedAt: Date.now(),
+    });
+  } finally {
+    dailySyncInFlight = false;
+    if (dailySyncDirty) {
+      dailySyncDirty = false;
+      syncDailyUp();
+    }
+  }
+}
+
+// False when the cloud copy could not be read (as opposed to not existing).
+async function pullDailyDown(): Promise<boolean> {
+  const { ok, record } = await fetchRecordChecked("private", DAILY_RECORD_NAME);
+  if (!ok) return false;
+  const payload = record ? stringField(record.fields["payload"]) : null;
+  if (payload) mergeDailyProgress(payload);
+  return true;
+}
+
 // Pull progress + custom challenges down on cold launch. Last-write-
 // wins by `modifiedAt`. Runs once per cold launch from main.ts.
 export async function pullProgressDown(): Promise<void> {
   if (!(await isCloudReady())) return;
+  // Daily results merge rather than overwrite, so order doesn't matter.
+  await pullDailyDown();
   // Progress: only overwrite local when the cloud copy is strictly newer.
   const cloud = await fetchRecord("private", PROGRESS_RECORD_NAME);
   if (cloud) {
@@ -573,6 +632,7 @@ export interface CommunityScore {
   playerId: string;
   playerName: string;
   score: number;
+  /** Whole percent of the challenge reached, 0..100. */
   pct: number;
   recordedAt: number;
   /** How many runs this player has logged on this challenge. Bumped
@@ -582,6 +642,19 @@ export interface CommunityScore {
 }
 
 export const SCORE_TOP_N = 10;
+
+// `Score.pct` is INT64, so it holds a whole percent. Builds up to 1.1
+// wrote the 0..1 fraction instead, where a finished run is 1; those rows
+// (and players still on those builds) mean 1 stays reserved for "100%".
+// A run that got 1% of the way is therefore written as 0.
+export function encodeScorePct(fraction: number): number {
+  const whole = Math.floor(Math.max(0, Math.min(1, fraction)) * 100 + 1e-9);
+  return whole === 1 ? 0 : whole;
+}
+
+export function decodeScorePct(stored: number): number {
+  return stored <= 1 ? Math.round(Math.max(0, stored) * 100) : Math.min(100, Math.round(stored));
+}
 
 // Top-10 cap: at most this many `Score` rows live per (challengeKey,
 // challengeVersion) tuple. Getting on the leaderboard is itself an
@@ -639,10 +712,10 @@ export async function submitChallengeScore(
   const recordName = makeScoreRecordName(playerId, challengeKey, challengeVersion);
   const existing = await fetchRecord("public", recordName);
   const prevScore = existing ? (numberField(existing.fields["score"]) ?? 0) : 0;
-  const prevPct = existing ? (numberField(existing.fields["pct"]) ?? 0) : 0;
+  const prevPct = existing ? decodeScorePct(numberField(existing.fields["pct"]) ?? 0) : 0;
   const prevAttempts = existing ? (numberField(existing.fields["attempts"]) ?? 0) : 0;
   const newScoreRaw = Math.max(0, Math.round(score));
-  const newPctRaw = Math.max(0, Math.min(1, pct));
+  const newPctRaw = encodeScorePct(pct);
 
   // Always bump the parent's playCount, even when this run doesn't
   // earn a `Score` row — it's a lifetime attempt counter, not a
@@ -1013,7 +1086,7 @@ function recordToScore(rec: CloudKitRecord): CommunityScore | null {
       playerId: stringField(rec.fields["playerId"]) ?? "",
       playerName: stringField(rec.fields["playerName"]) ?? "Anonymous",
       score: numberField(rec.fields["score"]) ?? 0,
-      pct: numberField(rec.fields["pct"]) ?? 0,
+      pct: decodeScorePct(numberField(rec.fields["pct"]) ?? 0),
       recordedAt: numberField(rec.fields["recordedAt"]) ?? rec.modifiedAt ?? 0,
       attempts: numberField(rec.fields["attempts"]) ?? 1,
     };

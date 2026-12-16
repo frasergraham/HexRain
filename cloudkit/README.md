@@ -33,21 +33,22 @@ file — that's what keeps PR diffs clean.
 
 ## Promoting to production
 
-When a release is ready, push the same file at the production
-environment (after the App Store build is approved and live):
+`cktool` can read the production schema but not change it (Apple answers
+"endpoint not applicable in the environment 'production'"). Import to
+development as above, then in the [CloudKit Console](https://icloud.developer.apple.com/)
+open `iCloud.com.hexrain.app` → Deploy Schema Changes, read the diff, and
+deploy. Do this before the release that needs it ships: TestFlight and App
+Store builds both use production.
+
+Production changes are additive only: record types and fields can't be
+removed, nor a field's type changed, once deployed. To check what is live:
 
 ```sh
-xcrun cktool import-schema \
+xcrun cktool export-schema \
   --team-id T495W5MP96 \
   --container-id iCloud.com.hexrain.app \
-  --environment production \
-  --file cloudkit/schema.ckdb
+  --environment production
 ```
-
-CloudKit will reject any change that would lose data or break a record
-type's contract — read the diff in the import output before answering
-the prompt. New fields are always safe; removed fields, type changes,
-and dropped indexes are not.
 
 ## Migrations
 
