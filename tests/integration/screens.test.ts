@@ -239,6 +239,28 @@ describe("DOM smoke per screen", () => {
     expect(overlay.querySelector('[data-action="daily-leaderboard"]')).toBeNull();
   });
 
+  it("a pack card is marked: tick when cleared, best % when tried, empty hex when not", async () => {
+    localStorage.setItem("hexrain.challenges.v1", JSON.stringify({
+      v: 1,
+      best: { "1-1": 88, "1-3": 40 },
+      bestPct: { "1-1": 100, "1-3": 62 },
+      stars: { "1-1": 3 },
+      completed: ["1-1"],
+      unlockedBlocks: [1],
+      purchasedUnlock: false,
+    }));
+    const { overlay } = await bootGame();
+    openPacks(overlay);
+    const mark = (id: string) =>
+      overlay.querySelector<HTMLElement>(`[data-challenge-id="${id}"] .cs-mark`)!;
+    expect(mark("1-1").classList.contains("done")).toBe(true);
+    expect(mark("1-1").textContent).toBe("✓");
+    expect(mark("1-3").classList.contains("tried")).toBe(true);
+    expect(mark("1-3").textContent).toBe("62%");
+    expect(mark("1-2").className).toBe("cs-mark");
+    expect(mark("1-2").textContent).toBe("");
+  });
+
   it("Packs tab shelves all six packs and remembers the tab", async () => {
     const { overlay } = await bootGame();
     openPacks(overlay);

@@ -10,4 +10,13 @@ class MyViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(GameCenterPlugin())
     }
+
+    // The move slider sits at the bottom of the screen, where iOS watches
+    // for the home / app-switch swipe. Without this the system holds a
+    // touch that starts there until it knows it is not its own gesture,
+    // and a drag on the slider lands late. Deferring makes the system
+    // ask for a second swipe instead.
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
+        return .bottom
+    }
 }

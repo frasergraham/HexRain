@@ -222,7 +222,7 @@ function renderPacks(props: ChallengeSelectProps): string {
     const dots = arr.map((c) => {
       const isDone = progress.completed.includes(c.id);
       const tried = (progress.best[c.id] ?? 0) > 0 || (progress.bestPct[c.id] ?? 0) > 0;
-      return `<span class="cs-dot${isDone ? " done" : tried ? " tried" : ""}"></span>`;
+      return `<span class="cs-dot${isDone ? " done" : tried ? " tried" : ""}">${isDone ? "✓" : ""}</span>`;
     }).join("");
     const cls = ["cs-pack"];
     if (n === selected) cls.push("selected");
@@ -308,13 +308,6 @@ function renderPack(
 ): string {
   const unlocked = progress.unlockedBlocks.includes(blockNum);
   const completedInBlock = arr.filter((c) => progress.completed.includes(c.id)).length;
-  const blockHasAttempt = arr.some(
-    (cc) =>
-      (progress.bestPct[cc.id] ?? 0) > 0 ||
-      (progress.best[cc.id] ?? 0) > 0 ||
-      progress.completed.includes(cc.id),
-  );
-  const blockIsFresh = unlocked && !blockHasAttempt;
   const cards = arr.map((c) => {
     const best = progress.best[c.id] ?? 0;
     const bestPct = progress.bestPct[c.id] ?? 0;
@@ -323,20 +316,23 @@ function renderPack(
     const done = progress.completed.includes(c.id);
     const cardCls = done ? "challenge-card completed" : "challenge-card";
     const bestScoreText = best > 0 ? `Best: ${best}` : "Best: —";
-    const pctText = bestPct > 0
-      ? `<span class="challenge-card-pct${bestPct >= 100 ? " full" : ""}">${bestPct}%</span>`
-      : `<span class="challenge-card-pct">—</span>`;
+    // One mark per card, top right: a tick once cleared, the best
+    // percentage while it has only been tried, an empty hex until then.
+    const mark = done
+      ? '<span class="cs-mark done" aria-label="Completed">✓</span>'
+      : attempted
+      ? `<span class="cs-mark tried" aria-label="Best ${bestPct}%">${bestPct}%</span>`
+      : '<span class="cs-mark" aria-label="Not played"></span>';
     const tint = difficultyTint(c.difficulty);
     const hexes: string[] = [];
     for (let i = 0; i < c.difficulty; i++) {
       hexes.push(`<span class="challenge-card-hex" style="background:${tint};"></span>`);
     }
-    const check = done ? '<span class="check">✓</span>' : "";
     // UPDATED beats NEW — a freshly-overridden card is more interesting
     // than a freshly-unlocked one, and they share the same corner slot.
     const newBadge = updatedSet.has(c.id)
       ? '<span class="challenge-card-new updated">UPDATED</span>'
-      : blockIsFresh ? '<span class="challenge-card-new">NEW</span>' : "";
+      : "";
     const starsHtml = attempted
       ? `<div class="challenge-card-stars">${
           [0, 1, 2].map((i) =>
@@ -350,8 +346,8 @@ function renderPack(
         <span class="challenge-card-name">${escapeHtml(c.name)}</span>
         <div class="challenge-card-hexes">${hexes.join("")}</div>
         ${starsHtml}
-        <span class="challenge-card-best">${bestScoreText} ${pctText}</span>
-        ${check}
+        <span class="challenge-card-best">${bestScoreText}</span>
+        ${mark}
         ${newBadge}
       </button>
     `;

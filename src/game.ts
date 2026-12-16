@@ -764,6 +764,17 @@ export class Game {
     if (!ctx) throw new Error("Canvas 2D context unavailable");
     this.ctx = ctx;
     this.overlay = opts.overlay;
+    // The home screens (the three tabs) show the starfield through a
+    // lighter scrim. Every screen writes the overlay wholesale, so watch
+    // for the home frame rather than touching each renderer.
+    const markHome = () => {
+      const home = !!this.overlay.querySelector(":scope > .home");
+      this.overlay.classList.toggle("home-open", home);
+      document.body.classList.toggle("home-open", home);
+    };
+    if (typeof MutationObserver !== "undefined") {
+      new MutationObserver(markHome).observe(this.overlay, { childList: true });
+    }
     this.touchbar = opts.touchbar;
     this.scoreEl = opts.scoreEl;
     this.bestEl = opts.bestEl;
@@ -9067,6 +9078,12 @@ export class Game {
 
     // Two-plane parallax starfield, drawn first so everything else covers it.
     this.drawStarfield();
+
+    // Behind the home screens the canvas is a backdrop: stars only, no
+    // board, rail or practice player.
+    if (document.body.classList.contains("home-open") && this.state !== "playing" && this.state !== "paused") {
+      return;
+    }
 
     // Board background — translucent so the starfield (and nebula at
     // higher scores) reads through the play area rather than being a
