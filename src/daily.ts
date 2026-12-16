@@ -32,9 +32,6 @@ export const DAILY_EPOCH = "2026-12-01";
  *  turn of the weekly ramp. Older days need the unlock-all purchase. */
 export const DAILY_FREE_WINDOW = 7;
 
-/** How far back the day strip reaches. */
-export const DAILY_STRIP_DAYS = 28;
-
 // ----- Day arithmetic ----------------------------------------------------
 // A day is a NAME for a calendar date ("2026-12-15"), not a moment.
 // Arithmetic on names is done in UTC so DST can never skip or repeat
@@ -180,8 +177,14 @@ export function dailyChallenge(day: string): ChallengeDef {
   return def;
 }
 
+const thresholdCache = new Map<string, ChallengeStarThresholds>();
+
+/** Finishing is always 1 star, including on days past the end of the
+ *  graded table (scripts/star-grades.ts --until). */
 export function dailyStarThresholds(day: string): ChallengeStarThresholds {
-  return computeStarThresholds(dailyChallenge(day));
+  let t = thresholdCache.get(day);
+  if (!t) thresholdCache.set(day, (t = { ...computeStarThresholds(dailyChallenge(day)), one: 1 }));
+  return t;
 }
 
 // ----- Availability ------------------------------------------------------
@@ -198,15 +201,28 @@ export function dailyLock(day: string, today: string, archiveOpen: boolean, play
   return archiveOpen || played ? "open" : "archive";
 }
 
-/** Days shown in the strip, oldest first, ending today. */
-export function stripDays(today: string): string[] {
+/** The last day the calendar shows: the end of next month. Days past
+ *  today are announced, not playable. */
+export function lastShownDay(today: string): string {
+  const monthStart = `${today.slice(0, 7)}-01`;
+  // Day 1 + 62 is always in the month after next.
+  return addDays(`${addDays(monthStart, 62).slice(0, 7)}-01`, -1);
+}
+
+/** Days shown in the strip: the calendar month `day` is in, from the
+ *  first daily there ever was. */
+export function stripDays(day: string): string[] {
+  const month = day.slice(0, 7);
   const out: string[] = [];
-  for (let i = DAILY_STRIP_DAYS - 1; i >= 0; i--) {
-    const day = addDays(today, -i);
-    if (day >= DAILY_EPOCH) out.push(day);
+  for (let d = `${month}-01`; d.slice(0, 7) === month; d = addDays(d, 1)) {
+    if (d >= DAILY_EPOCH) out.push(d);
   }
-  if (out.length === 0) out.push(today);
-  return out;
+  return out.length > 0 ? out : [day];
+}
+
+/** "Dec" */
+export function monthLabel(day: string): string {
+  return MONTHS[Number(day.slice(5, 7)) - 1]!;
 }
 
 // ----- Progress ----------------------------------------------------------
@@ -234,12 +250,17 @@ export function loadDailyProgress(): DailyProgress {
     for (const [day, r] of Object.entries(raw.days)) {
       if (!isDay(day) || !r || typeof r !== "object") continue;
       const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, v) : 0);
+      const best = Math.round(num(r.best));
+      const completed = r.completed === true;
+      // As in loadChallengeProgress: a best that earns more under the
+      // current marks is credited on read.
+      const earned = completed && day >= DAILY_EPOCH ? awardStars(best, dailyStarThresholds(day)) : 0;
       days[day] = {
-        best: Math.round(num(r.best)),
+        best,
         bestPct: Math.min(100, Math.round(num(r.bestPct))),
-        stars: Math.min(3, Math.round(num(r.stars))),
+        stars: Math.max(earned, Math.min(3, Math.round(num(r.stars)))),
         attempts: Math.round(num(r.attempts)),
-        completed: r.completed === true,
+        completed,
       };
     }
   }

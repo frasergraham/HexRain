@@ -3,22 +3,23 @@
 //
 //   DAILY  one generated challenge per calendar day (src/daily.ts): a
 //          strip of recent days, the selected day's card, PLAY.
-//   PACKS  the hand-authored roster, shelved as six packs of five,
-//          followed by My / Installed / Community challenges.
+//   PACKS  two pages behind a second switch: Official, the hand-authored
+//          roster shelved as six packs of five, and Community, everything
+//          players make (communityPacks.ts).
 //
 // A pack is a roster block under a shelf name. Challenge ids, the
 // progress key and the 3-of-5 unlock gate are untouched, so every
 // existing best / star / unlock renders here exactly as it was saved.
 //
-// Pure render — Game gathers progress, custom challenges, and the
-// pre-rendered community/installed body HTML (those need live caches
-// owned by Game). Click handlers remain in Game's central listener.
+// Pure render — Game gathers the props; click handlers remain in Game's
+// central listener.
 
-import { difficultyTint } from "../components/blockIcon";
+import { renderDifficulty } from "../components/difficulty";
 import { renderHome } from "../components/homeChrome";
+import { pieStyle, renderCardScore, renderDot, renderMark, type CardProgress } from "../components/packParts";
 import { escapeHtml } from "../escape";
+import { renderCommunityPacks, type CommunityPacksProps } from "./communityPacks";
 import { packName, type ChallengeDef, type ChallengeProgress } from "../../challenges";
-import type { CustomChallenge } from "../../customChallenges";
 import {
   addDays,
   dailyChallenge,
@@ -29,6 +30,8 @@ import {
   dayOfMonth,
   daysBetween,
   formatDayShort,
+  lastShownDay,
+  monthLabel,
   stripDays,
   weekdayLabel,
   DAILY_EPOCH,
@@ -36,28 +39,23 @@ import {
   type DailyProgress,
 } from "../../daily";
 
-export type CollapsibleKey =
-  | "official"
-  | "myChallenges"
-  | "installedChallenges"
-  | "community";
-
 export type ChallengeSelectTab = "daily" | "packs";
+export type PacksPage = "official" | "community";
 
 export interface ChallengeSelectProps {
   tab: ChallengeSelectTab;
   /** Notes under the switch's Daily and Packs halves. */
   dailyNote: string;
   packsNote: string;
-  /** The editor is open to this player; otherwise its button is locked. */
-  editorUnlocked: boolean;
   /** Daily tab: the player's local date, and the day being looked at. */
   today: string;
   selectedDay: string;
   dailyProgress: DailyProgress;
   /** True when days older than the free window are open (purchase / debug). */
   archiveOpen: boolean;
-  /** Packs tab: which pack's challenges are shown (1-based block number). */
+  packsPage: PacksPage;
+  community: CommunityPacksProps;
+  /** Official page: which pack's challenges are shown (1-based block number). */
   selectedPack: number;
   progress: ChallengeProgress;
   challenges: ChallengeDef[];
@@ -65,23 +63,8 @@ export interface ChallengeSelectProps {
    *  override from CloudKit has been applied locally and the player
    *  hasn't started a run on it yet. */
   updatedIds: string[];
-  /** Player-authored customs (installedFrom is falsy). */
-  authoredCustoms: CustomChallenge[];
-  /** Community installs (installedFrom is set). */
-  installedCustoms: CustomChallenge[];
-  /** Show the My Challenges section (purchasedUnlock || debug || tempUnlock). */
-  showMyChallenges: boolean;
   /** IAP price label, or null when not available / already purchased. */
   iapPriceLabel: string | null;
-  /** Whether the community corpus is reachable (iOS plugin or web token). */
-  communityReadable: boolean;
-  collapsed: Record<CollapsibleKey, boolean>;
-  /** Pre-rendered installed-body markup — Game owns the data plumbing. */
-  installedBodyHtml: string;
-  /** Pre-rendered my-challenges body markup — same chrome as installed. */
-  myChallengesBodyHtml: string;
-  /** Pre-rendered community-body markup — Game owns the data plumbing. */
-  communityBodyHtml: string;
   /** Pre-rendered leaderboard sheet markup (empty string when closed). */
   leaderboardSheetHtml: string;
   /** Pre-rendered report sheet markup (empty string when closed). */
@@ -96,12 +79,6 @@ export function renderChallengeSelect(props: ChallengeSelectProps): string {
   `;
 }
 
-function pips(n: number, of: number): string {
-  const out: string[] = [];
-  for (let i = 0; i < of; i++) out.push(`<span class="cs-pip${i < n ? " on" : ""}"></span>`);
-  return `<span class="cs-pips" role="img" aria-label="Difficulty ${n} of ${of}">${out.join("")}</span>`;
-}
-
 function stars(n: number): string {
   return [0, 1, 2]
     .map((i) => `<span class="cs-star${i < n ? " on" : ""}">★</span>`)
@@ -114,6 +91,7 @@ function dayTitle(day: string, today: string): string {
   const back = daysBetween(today, day);
   if (back === 0) return "Today";
   if (back === 1) return "Yesterday";
+  if (back === -1) return "Tomorrow";
   return formatDayShort(day);
 }
 
@@ -121,20 +99,38 @@ function renderDaily(props: ChallengeSelectProps): string {
   const { today, selectedDay: day, dailyProgress: dp, archiveOpen } = props;
   const lockOf = (d: string) => dailyLock(d, today, archiveOpen, dailyRecord(dp, d).attempts > 0);
 
-  const tiles = stripDays(today).map((d) => {
+  const last = lastShownDay(today);
+  const days = stripDays(day);
+  // At each end of the strip, the way into the month beyond it. Pulling
+  // past the end does the same (stripPull.ts), dragging its name out.
+  const turn = (dir: -1 | 1): { more: string; label: string } => {
+    const to = addDays(dir < 0 ? days[0]! : days[days.length - 1]!, dir);
+    if (to < DAILY_EPOCH || to > last) return { more: "", label: "" };
+    const name = monthLabel(to);
+    const more = `
+      <button type="button" class="cs-strip-more" data-action="daily-select" data-day="${to}" data-dir="${dir}"
+        aria-label="Go to ${name}">${dir < 0 ? "‹" : "›"}</button>`;
+    const label = `<span class="cs-strip-month${dir < 0 ? " back" : ""}" aria-hidden="true">${name}</span>`;
+    return { more, label };
+  };
+  const back = turn(-1);
+  const forward = turn(1);
+
+  const tiles = days.map((d) => {
     const rec = dailyRecord(dp, d);
     const lock = lockOf(d);
-    const state = rec.completed ? "done" : rec.attempts > 0 ? "tried" : lock === "open" ? "open" : "locked";
+    const state = rec.completed ? "done" : rec.attempts > 0 ? "tried" : lock === "open" ? "open" : lock === "future" ? "soon" : "locked";
     const cls = ["cs-tile", state];
     if (d === day) cls.push("selected");
     if (d === today) cls.push("today");
-    const mark = rec.completed ? String(rec.stars) : "";
+    const mark = rec.completed ? "✓" : state === "soon" ? "···" : "";
+    const note = rec.completed ? ", completed" : rec.attempts > 0 ? `, best ${rec.bestPct}%` : "";
     return `
       <button type="button" class="${cls.join(" ")}" data-action="daily-select" data-day="${d}"
-        aria-label="${escapeHtml(formatDayShort(d))}${rec.completed ? `, ${rec.stars} stars` : ""}${lock === "archive" ? ", locked" : ""}"
+        aria-label="${escapeHtml(formatDayShort(d))}${note}${lock === "archive" ? ", locked" : lock === "future" ? ", coming soon" : ""}"
         ${d === day ? 'aria-current="date"' : ""}>
         <span class="cs-tile-wd">${weekdayLabel(d).charAt(0)}</span>
-        <span class="cs-tile-hex"><span>${mark}</span></span>
+        <span class="cs-tile-hex"><span ${state === "tried" ? pieStyle(rec.bestPct) : ""}>${mark}</span></span>
         <span class="cs-tile-dom">${dayOfMonth(d)}</span>
       </button>
     `;
@@ -148,8 +144,9 @@ function renderDaily(props: ChallengeSelectProps): string {
   const prev = addDays(day, -1);
   const next = addDays(day, 1);
   const canPrev = prev >= DAILY_EPOCH;
-  const canNext = next <= today;
+  const canNext = next <= last;
 
+  const soon = lock === "future";
   const statRow = rec.attempts > 0
     ? `
       <div class="cs-stats">
@@ -165,6 +162,8 @@ function renderDaily(props: ChallengeSelectProps): string {
     ? `<button type="button" class="cs-play" data-action="daily-play" data-day="${day}">${
         rec.completed ? "Play again" : rec.attempts > 0 ? "Retry" : "Play"
       }</button>`
+    : soon
+    ? `<div class="cs-locked"><p>Will release on ${escapeHtml(formatDayShort(day))}. Every daily is free on its day.</p></div>`
     : lock !== "archive"
     ? `<div class="cs-locked"><p>The daily challenge starts ${escapeHtml(formatDayShort(DAILY_EPOCH))}.</p></div>`
     : `
@@ -178,22 +177,27 @@ function renderDaily(props: ChallengeSelectProps): string {
     : "";
 
   return `
-    <div class="cs-strip"><div class="cs-strip-rail" data-cs-rail>${tiles}</div></div>
+    <div class="cs-strip">
+      <div class="cs-strip-shift">
+        ${back.label}${forward.label}
+        <div class="cs-strip-rail" data-cs-rail>${back.more}${tiles}${forward.more}</div>
+      </div>
+    </div>
     <section class="cs-day" aria-label="${escapeHtml(formatDayShort(day))}">
       <div class="cs-daybar">
         <button type="button" class="cs-nav" data-action="daily-select" data-day="${prev}" aria-label="Previous day" ${canPrev ? "" : "disabled"}>‹</button>
         <div class="cs-daybar-mid">
           <span class="cs-day-title">${escapeHtml(dayTitle(day, today))}</span>
-          ${daysBetween(today, day) <= 1 ? `<span class="cs-day-date">${escapeHtml(formatDayShort(day))}</span>` : ""}
+          ${Math.abs(daysBetween(today, day)) <= 1 ? `<span class="cs-day-date">${escapeHtml(formatDayShort(day))}</span>` : ""}
         </div>
         <button type="button" class="cs-nav" data-action="daily-select" data-day="${next}" aria-label="Next day" ${canNext ? "" : "disabled"}>›</button>
       </div>
-      <h2 class="cs-day-name">${escapeHtml(def.name)}</h2>
-      <div class="cs-rating"><span class="cs-label">Difficulty</span>${pips(def.difficulty, 5)}</div>
-      <p class="cs-meta">${def.waves.length} waves · ★ ${thresholds.one} · ★★ ${thresholds.two} · ★★★ ${thresholds.three}</p>
+      <h2 class="cs-day-name">${soon ? "Coming soon" : escapeHtml(def.name)}</h2>
+      <div class="cs-rating"><span class="cs-label">Difficulty</span>${renderDifficulty(def.difficulty)}</div>
+      ${soon ? "" : `<p class="cs-meta">${def.waves.length} waves · ★ finish · ★★ ${thresholds.two} · ★★★ ${thresholds.three}</p>`}
       ${statRow}
       ${action}
-      ${props.communityReadable
+      ${props.community.readable && !soon
         ? `<button type="button" class="cs-play quiet" data-action="daily-leaderboard" data-day="${day}">Leaderboard</button>`
         : ""}
       ${streakHtml}
@@ -205,6 +209,28 @@ function renderDaily(props: ChallengeSelectProps): string {
 // ----- Packs -------------------------------------------------------------
 
 function renderPacks(props: ChallengeSelectProps): string {
+  const pages: ReadonlyArray<[PacksPage, string]> = [["official", "Official"], ["community", "Community"]];
+  return `
+    <div class="cs-pages" role="tablist" aria-label="Packs">
+      ${pages.map(([id, title]) => `
+        <button type="button" role="tab" class="cs-page${id === props.packsPage ? " on" : ""}"
+          data-action="packs-page" data-page="${id}" aria-selected="${id === props.packsPage}">${title}</button>
+      `).join("")}
+    </div>
+    ${props.packsPage === "community" ? renderCommunityPacks(props.community) : renderOfficial(props)}
+  `;
+}
+
+function cardProgress(progress: ChallengeProgress, id: string): CardProgress {
+  return {
+    best: progress.best[id] ?? 0,
+    bestPct: progress.bestPct[id] ?? 0,
+    stars: progress.stars[id] ?? 0,
+    done: progress.completed.includes(id),
+  };
+}
+
+function renderOfficial(props: ChallengeSelectProps): string {
   const blockCount = Math.max(...props.challenges.map((c) => c.block));
   const blocks: ChallengeDef[][] = Array.from({ length: blockCount }, () => []);
   for (const c of props.challenges) blocks[c.block - 1]!.push(c);
@@ -219,11 +245,7 @@ function renderPacks(props: ChallengeSelectProps): string {
     const done = arr.filter((c) => progress.completed.includes(c.id)).length;
     const lo = Math.min(...arr.map((c) => c.difficulty));
     const hi = Math.max(...arr.map((c) => c.difficulty));
-    const dots = arr.map((c) => {
-      const isDone = progress.completed.includes(c.id);
-      const tried = (progress.best[c.id] ?? 0) > 0 || (progress.bestPct[c.id] ?? 0) > 0;
-      return `<span class="cs-dot${isDone ? " done" : tried ? " tried" : ""}">${isDone ? "✓" : ""}</span>`;
-    }).join("");
+    const dots = arr.map((c) => renderDot(cardProgress(progress, c.id))).join("");
     const cls = ["cs-pack"];
     if (n === selected) cls.push("selected");
     if (!unlocked) cls.push("locked");
@@ -255,47 +277,10 @@ function renderPacks(props: ChallengeSelectProps): string {
 
   const packHtml = renderPack(blocks[selected - 1]!, selected, blockCount, progress, new Set(props.updatedIds));
 
-  const sections: string[] = [];
-  if (props.showMyChallenges && props.authoredCustoms.length > 0) {
-    sections.push(renderCollapsibleSection({
-      key: "myChallenges",
-      title: "My Challenges",
-      progress: String(props.authoredCustoms.length),
-      collapsed: props.collapsed.myChallenges,
-      body: props.myChallengesBodyHtml,
-    }));
-  }
-  if (props.installedCustoms.length > 0) {
-    sections.push(renderCollapsibleSection({
-      key: "installedChallenges",
-      title: "Installed Challenges",
-      progress: String(props.installedCustoms.length),
-      collapsed: props.collapsed.installedChallenges,
-      body: props.installedBodyHtml,
-    }));
-  }
-  const communityBody = props.communityReadable
-    ? props.communityBodyHtml
-    : `<div class="challenge-community-placeholder">
-        <span class="challenge-community-tag">UNAVAILABLE</span>
-        <p>Community challenges aren't reachable from this build. iOS users browse via iCloud; web visitors need a CloudKit API token configured at build time.</p>
-      </div>`;
-  sections.push(renderCollapsibleSection({
-    key: "community",
-    title: "Community Challenges",
-    collapsed: props.collapsed.community,
-    body: communityBody,
-  }));
-
   return `
     <div class="cs-shelf" data-cs-shelf>${shelf}</div>
     ${packHtml}
     ${iapHtml}
-    <button type="button" class="cs-editor" data-action="challenge-editor">
-      <span>${props.editorUnlocked ? "" : "🔒 "}Challenge editor</span>
-      <span class="cs-editor-sub">Build your own and share it</span>
-    </button>
-    ${sections.join("")}
   `;
 }
 
@@ -309,45 +294,19 @@ function renderPack(
   const unlocked = progress.unlockedBlocks.includes(blockNum);
   const completedInBlock = arr.filter((c) => progress.completed.includes(c.id)).length;
   const cards = arr.map((c) => {
-    const best = progress.best[c.id] ?? 0;
-    const bestPct = progress.bestPct[c.id] ?? 0;
-    const earnedStars = progress.stars[c.id] ?? 0;
-    const attempted = best > 0 || bestPct > 0 || earnedStars > 0;
-    const done = progress.completed.includes(c.id);
-    const cardCls = done ? "challenge-card completed" : "challenge-card";
-    const bestScoreText = best > 0 ? `Best: ${best}` : "Best: —";
-    // One mark per card, top right: a tick once cleared, the best
-    // percentage while it has only been tried, an empty hex until then.
-    const mark = done
-      ? '<span class="cs-mark done" aria-label="Completed">✓</span>'
-      : attempted
-      ? `<span class="cs-mark tried" aria-label="Best ${bestPct}%">${bestPct}%</span>`
-      : '<span class="cs-mark" aria-label="Not played"></span>';
-    const tint = difficultyTint(c.difficulty);
-    const hexes: string[] = [];
-    for (let i = 0; i < c.difficulty; i++) {
-      hexes.push(`<span class="challenge-card-hex" style="background:${tint};"></span>`);
-    }
+    const p = cardProgress(progress, c.id);
     // UPDATED beats NEW — a freshly-overridden card is more interesting
     // than a freshly-unlocked one, and they share the same corner slot.
     const newBadge = updatedSet.has(c.id)
       ? '<span class="challenge-card-new updated">UPDATED</span>'
       : "";
-    const starsHtml = attempted
-      ? `<div class="challenge-card-stars">${
-          [0, 1, 2].map((i) =>
-            `<span class="challenge-card-star${i < earnedStars ? " earned" : ""}">★</span>`,
-          ).join("")
-        }</div>`
-      : "";
     return `
-      <button type="button" class="${cardCls}" data-challenge-id="${c.id}">
+      <button type="button" class="challenge-card${p.done ? " completed" : ""}" data-challenge-id="${c.id}">
         <span class="challenge-card-id">${c.id}</span>
         <span class="challenge-card-name">${escapeHtml(c.name)}</span>
-        <div class="challenge-card-hexes">${hexes.join("")}</div>
-        ${starsHtml}
-        <span class="challenge-card-best">${bestScoreText}</span>
-        ${mark}
+        ${renderDifficulty(c.difficulty)}
+        ${renderCardScore(p)}
+        ${renderMark(p)}
         ${newBadge}
       </button>
     `;
@@ -367,30 +326,6 @@ function renderPack(
         <span class="cs-pack-sub">Pack ${blockNum} of ${blockCount}${unlocked ? ` · <span class="progress">${completedInBlock}/${arr.length}</span>` : ""}</span>
       </header>
       ${body}
-    </section>
-  `;
-}
-
-function renderCollapsibleSection(opts: {
-  key: CollapsibleKey;
-  title: string;
-  progress?: string;
-  collapsed: boolean;
-  body: string;
-}): string {
-  const progressHtml = opts.progress
-    ? `<span class="progress">${escapeHtml(opts.progress)}</span>`
-    : "";
-  return `
-    <section class="challenge-official${opts.collapsed ? " collapsed" : ""}">
-      <button type="button" class="challenge-official-header"
-        data-action="toggle-collapse" data-section="${opts.key}"
-        aria-expanded="${opts.collapsed ? "false" : "true"}">
-        <span class="challenge-official-chevron" aria-hidden="true">${opts.collapsed ? "▶" : "▼"}</span>
-        <span class="challenge-official-title">${escapeHtml(opts.title)}</span>
-        ${progressHtml}
-      </button>
-      <div class="challenge-official-body">${opts.body}</div>
     </section>
   `;
 }

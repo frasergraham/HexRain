@@ -324,12 +324,29 @@ The endless game-over is not restyled.
 Endless (`screens/menu.ts`, state `menu`), Daily challenge and Challenge
 packs (`screens/challengeSelect.ts`, state `challengeSelect`). The switch
 at the top replaces Back buttons between them; `Game.openHomeTab` is the
-one way across. Learn to play and Settings sit at the bottom of all three
-and open sheets (`screens/homeSheets.ts`, `Game.homeSheet`):
+one way across. Learn to play (?) and Settings (cog) float over the bottom
+corners of all three; content scrolls underneath them. They open sheets (`screens/homeSheets.ts`, `Game.homeSheet`):
 
 - **Settings**: SFX, music, achievements, replay hints, credits.
 - **Learn to play**: five cards, and the blocks guide.
-- The challenge editor opens from the Packs tab and returns there.
+- Packs has two pages (`Game` keeps the choice in `STORAGE_KEYS.packsPage`):
+  **Official**, the roster, and **Community** (`screens/communityPacks.ts`),
+  which holds My challenges, Installed, the three browse lists and the
+  challenge editor button. Both are a shelf of tiles over a grid of cards.
+- The day strip shows one calendar month, to the end of next month. Days
+  ahead are announced ("Will release on…") and never playable. Pulling the
+  strip past its end turns the month (`ui/stripPull.ts`, after Hex Walls).
+
+Progress hexes in the day strip and the pack shelf share one language: a
+tick when cleared, a pie filled to the best % when only tried, empty when
+not. Swiping the daily card or the open pack moves one day / one pack
+(`ui/homeSwipe.ts`, which clicks the existing buttons).
+
+Keep the marks apart: **hexes** are progress (green cleared, amber tried),
+**gold stars** are score, **blue bars** are difficulty
+(`ui/components/difficulty.ts`, the only way to draw it). A finished
+challenge run ends in `ui/components/resultActions.ts`: play again, the
+daily's extras, one Back.
 
 The look follows Hex Walls' PuzzleKitUI (ModeSwitch, TeachSheet,
 SettingsSheet) but shares no code with it: that package is SwiftUI, and
@@ -365,10 +382,16 @@ unlockedBlocks: number[]              // [1] grows as 3-of-5 gates trip
 purchasedUnlock: boolean              // iOS IAP flag (see below)
 ```
 
-Star thresholds are derived per-challenge by `computeStarThresholds`
-which walks the wave list, projects pickup yield, and spreads
-1/2/3 across that range. `awardStars(score, thresholds)` runs at
-completion.
+**Stars.** Finishing is 1 star. The 2 and 3 star scores of roster
+challenges and dailies are measured, not guessed: `npm run grade-stars`
+simulates each one and writes `src/starGrades.ts` (2 = a casual player's
+median finish, 3 = the top 15% of an expert's). Rerun it after changing
+roster waves, the daily generator, scoring or the simulator, and before
+the graded dailies run out (end of 2027). Each entry carries a fingerprint
+of the waves it was graded on; `computeStarThresholds` ignores a stale one
+and uses `formulaStarThresholds`, as it does for custom challenges.
+Progress credits saved bests against the current marks on read and never
+saves to do it, because roster progress syncs last-write-wins.
 
 Challenge blocks unlock organically (3 of 5 in block N → block N+1 unlocks)
 or via the iOS in-app purchase **`com.hexrain.app.unlockall`**
@@ -514,14 +537,11 @@ bundle id). The schema lives in source control at
     row and bumps `reportCount`.
 
 **UI (game.ts):**
-- Challenge select gets a **Community Challenges** collapsible
-  alongside Official + My Challenges. Top of the body has four sort
-  chips (`NEW / TOP / ACTIVE / INSTALLED`) — single row, equal-width.
-  Each card uses the same `.challenge-card` chrome as Official + My
-  Challenges (purple-tinted border) and shows `COMMUNITY` pill, name,
-  `by AUTHOR`, difficulty hexes + wave count, `⬇ ▶ ♥` stats,
-  `INSTALLED` pill when applicable, and an action stack of
-  PLAY/INSTALL → REMIX → `♡ 🏆 ⚑` icon row.
+- Packs → Community (`screens/communityPacks.ts`): a shelf of My
+  challenges, Installed, New, Top and Popular. The last three query
+  CloudKit when opened; a failed load waits for "Try again". A published
+  card installs or plays; tapping it opens the challenge's own screen
+  (`screens/singleChallenge.ts`) with like, report and share.
 - Editor Home's PUBLISH button is enabled whenever the CloudKit bridge
   is available (iOS) — UPDATE when already published, plus a sibling
   UNPUBLISH button. Published rows wear a green `PUBLISHED vN` badge.

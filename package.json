@@ -19,6 +19,7 @@
     "ios:open": "cap open ios",
     "ios:release": "sh ios/Scripts/release.sh",
     "challenges": "tsx scripts/challenges.ts",
+    "grade-stars": "tsx scripts/star-grades.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"

@@ -8,7 +8,7 @@
 //
 // Pure render — Game owns swipe wiring + button handlers.
 
-import { difficultyTint } from "../components/blockIcon";
+import { renderDifficulty } from "../components/difficulty";
 import { escapeHtml } from "../escape";
 import type { ChallengeDef } from "../../challenges";
 import { isOfficialEditId, type CustomChallenge } from "../../customChallenges";
@@ -75,11 +75,6 @@ export function renderEditorHome(props: EditorHomeProps): string {
 function renderAuthoredRow(c: CustomChallenge): string {
   const created = new Date(c.createdAt);
   const dateStr = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}-${String(created.getDate()).padStart(2, "0")}`;
-  const tint = difficultyTint(c.difficulty);
-  const hexes: string[] = [];
-  for (let i = 0; i < c.difficulty; i++) {
-    hexes.push(`<span class="challenge-card-hex" style="background:${tint};"></span>`);
-  }
   const stars = [0, 1, 2]
     .map((i) =>
       `<span class="challenge-card-star${i < c.starsEarned ? " earned" : ""}">★</span>`,
@@ -131,7 +126,7 @@ function renderAuthoredRow(c: CustomChallenge): string {
           ${publishedBadge}
           ${remixLine}
           ${installedLine}
-          <div class="challenge-card-hexes">${hexes.join("")}</div>
+          ${renderDifficulty(c.difficulty)}
           ${starsHtml}
           <span class="challenge-card-best">${bestScoreText} ${pctText}</span>
           <span class="editor-home-row-date">Created ${dateStr}</span>
@@ -148,11 +143,6 @@ function renderAuthoredRow(c: CustomChallenge): string {
 }
 
 function renderRemixRosterRow(def: ChallengeDef, showEditOfficial: boolean): string {
-  const tint = difficultyTint(def.difficulty);
-  const hexes: string[] = [];
-  for (let i = 0; i < def.difficulty; i++) {
-    hexes.push(`<span class="challenge-card-hex" style="background:${tint};"></span>`);
-  }
   const editBtn = showEditOfficial
     ? `<button type="button" class="editor-row-btn editor-row-btn-edit" data-action="editor-edit-official" data-roster-id="${escapeHtml(def.id)}" title="Admin: edit this official challenge for export">EDIT</button>`
     : "";
@@ -161,7 +151,7 @@ function renderRemixRosterRow(def: ChallengeDef, showEditOfficial: boolean): str
       <div class="editor-home-row-meta">
         <span class="challenge-card-id">${escapeHtml(def.id)}</span>
         <span class="challenge-card-name">${escapeHtml(def.name)}</span>
-        <div class="challenge-card-hexes">${hexes.join("")}</div>
+        ${renderDifficulty(def.difficulty)}
       </div>
       <div class="editor-home-row-actions">
         ${editBtn}
@@ -172,11 +162,6 @@ function renderRemixRosterRow(def: ChallengeDef, showEditOfficial: boolean): str
 }
 
 function renderRemixCommunityRow(c: CustomChallenge): string {
-  const tint = difficultyTint(c.difficulty);
-  const hexes: string[] = [];
-  for (let i = 0; i < c.difficulty; i++) {
-    hexes.push(`<span class="challenge-card-hex" style="background:${tint};"></span>`);
-  }
   const author = c.installedAuthorName ?? "the community";
   return `
     <div class="editor-home-row editor-home-row-remix-source editor-home-row-remix-community">
@@ -184,7 +169,7 @@ function renderRemixCommunityRow(c: CustomChallenge): string {
         <span class="challenge-card-id">COMMUNITY</span>
         <span class="challenge-card-name">${escapeHtml(c.name)}</span>
         <span class="editor-home-row-installed">by ${escapeHtml(author)}</span>
-        <div class="challenge-card-hexes">${hexes.join("")}</div>
+        ${renderDifficulty(c.difficulty)}
       </div>
       <div class="editor-home-row-actions">
         <button type="button" class="editor-row-btn editor-row-btn-edit" data-action="editor-remix-custom" data-custom-id="${escapeHtml(c.id)}">REMIX</button>

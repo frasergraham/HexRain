@@ -6,7 +6,7 @@
 // Wraps a leaderboardSheet / reportSheet pair via the shared sheet
 // renderers so the modals render on top of this view too.
 
-import { difficultyTint } from "../components/blockIcon";
+import { renderDifficulty } from "../components/difficulty";
 import { IOS_SHARE_GLYPH_SVG } from "../components/icons";
 import { escapeHtml } from "../escape";
 import { LeaderboardSheet, type LeaderboardSheetProps } from "./leaderboardSheet";
@@ -15,6 +15,8 @@ import type { Screen } from "../Screen";
 import type { PublishedChallenge } from "../../cloudSync";
 
 export interface SingleChallengeProps {
+  /** Opened from a shared link, not from the Community page. */
+  shared: boolean;
   /** Challenge to render, or null while loading. */
   challenge: PublishedChallenge | null;
   /** When set, render an error state instead of the card. */
@@ -36,14 +38,9 @@ export const SingleChallenge: Screen<SingleChallengeProps> = {
     if (props.error) {
       body = `<div class="challenge-community-status">${escapeHtml(props.error)}</div>`;
     } else if (!props.challenge) {
-      body = `<div class="challenge-community-status">Loading shared challenge…</div>`;
+      body = `<div class="challenge-community-status">Loading challenge…</div>`;
     } else {
       const p = props.challenge;
-      const tint = difficultyTint(p.difficulty);
-      const hexes: string[] = [];
-      for (let i = 0; i < p.difficulty; i++) {
-        hexes.push(`<span class="challenge-card-hex" style="background:${tint};"></span>`);
-      }
       const playOrInstall = props.installed
         ? `<button type="button" class="community-card-btn community-card-btn-play" data-action="community-play" data-record-name="${escapeHtml(p.recordName)}">PLAY</button>`
         : `<button type="button" class="community-card-btn community-card-btn-install" data-action="community-install" data-record-name="${escapeHtml(p.recordName)}">INSTALL</button>`;
@@ -61,11 +58,11 @@ export const SingleChallenge: Screen<SingleChallengeProps> = {
       const waveLabel = `${waveCount} ${waveCount === 1 ? "wave" : "waves"}`;
       body = `
         <div class="single-challenge-card">
-          <span class="challenge-card-id">SHARED CHALLENGE</span>
+          <span class="challenge-card-id">${props.shared ? "SHARED CHALLENGE" : "COMMUNITY CHALLENGE"}</span>
           <h1 class="single-challenge-name">${escapeHtml(p.name)}</h1>
           <span class="single-challenge-author">by ${escapeHtml(p.authorName)}</span>
           <div class="single-challenge-hex-row">
-            <div class="challenge-card-hexes">${hexes.join("")}</div>
+            ${renderDifficulty(p.difficulty)}
             <span class="challenge-card-waves">${waveLabel}</span>
           </div>
           <div class="challenge-card-stats single-challenge-stats">
@@ -91,7 +88,7 @@ export const SingleChallenge: Screen<SingleChallengeProps> = {
       <div class="single-challenge">
         <div class="challenge-select-top">
           <button type="button" class="challenge-back" data-action="single-back">← Back</button>
-          <span class="challenge-select-title">Shared</span>
+          <span class="challenge-select-title">${props.shared ? "Shared" : "Community"}</span>
           <span class="challenge-select-spacer" aria-hidden="true"></span>
         </div>
         ${body}

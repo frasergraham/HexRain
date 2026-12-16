@@ -1,7 +1,8 @@
 // Game-over screen — two flavours: the endless-mode wreckage screen
 // (PLAY AGAIN + difficulty picker + achievements) and the challenge
-// gameover (RETRY + back-to-challenges + main-menu). Phase 2.x.
+// gameover (RETRY + the daily's extras + Back). Phase 2.x.
 
+import { renderResultActions } from "../components/resultActions";
 import { escapeHtml } from "../escape";
 import type { Screen } from "../Screen";
 
@@ -56,11 +57,7 @@ export const GameOver: Screen<GameOverProps> = {
           <p class="tagline">${tagline}</p>
           <div class="${pctCls}">${pct}%</div>
           <p class="tagline">Score ${props.score} · Best ${props.best}</p>
-          <button type="button" class="play-btn" data-action="play">RETRY</button>
-          ${props.canShowLeaderboard ? '<button type="button" class="challenge-back" data-action="daily-leaderboard">Leaderboard</button>' : ""}
-          ${props.canShare ? '<button type="button" class="challenge-back challenge-share" data-action="daily-share">Share result</button>' : ""}
-          <button type="button" class="challenge-back" data-action="challenge-back">Back to challenges</button>
-          <button type="button" class="challenge-back" data-action="challenge-menu">Main menu</button>
+          ${renderResultActions({ playLabel: "RETRY", canShare: props.canShare, canShowLeaderboard: props.canShowLeaderboard })}
         </div>
       `;
     }

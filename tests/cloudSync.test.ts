@@ -37,7 +37,10 @@ describe("cloudSync writeLocalProgressFromCloud + challenges.save round-trip", (
     const reloaded = loadChallengeProgress();
     expect(reloaded.best).toEqual(cloud.best);
     expect(reloaded.bestPct).toEqual(cloud.bestPct);
-    expect(reloaded.stars).toEqual(cloud.stars);
+    // A best can be credited with more stars on read, never fewer.
+    for (const [id, n] of Object.entries(cloud.stars)) {
+      expect(reloaded.stars[id]).toBeGreaterThanOrEqual(n as number);
+    }
     expect(reloaded.completed).toEqual(cloud.completed);
     // 3 completes in block 1 trips the unlock for block 2.
     expect(reloaded.unlockedBlocks).toContain(2);

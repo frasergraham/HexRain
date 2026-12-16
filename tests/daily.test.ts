@@ -19,6 +19,7 @@ import {
   dailyDifficulty,
   dailyId,
   dailyLock,
+  lastShownDay,
   dailyRecord,
   dailyStarThresholds,
   dailyStreak,
@@ -127,11 +128,17 @@ describe("daily availability", () => {
     expect(dailyLock("2026-11-30", today, true, true)).toBe("none");
   });
 
-  it("the strip ends today and never reaches before the epoch", () => {
+  it("the strip is one calendar month and never reaches before the epoch", () => {
     const strip = stripDays("2026-12-03");
-    expect(strip).toEqual(["2026-12-01", "2026-12-02", "2026-12-03"]);
-    expect(stripDays("2027-06-01").at(-1)).toBe("2027-06-01");
-    expect(stripDays("2027-06-01")).toHaveLength(28);
+    expect([strip[0], strip.at(-1), strip.length]).toEqual(["2026-12-01", "2026-12-31", 31]);
+    expect(stripDays("2027-02-14")).toHaveLength(28);
+  });
+
+  it("shows days to the end of next month, whatever the month lengths", () => {
+    expect(lastShownDay("2026-12-16")).toBe("2027-01-31");
+    expect(lastShownDay("2027-01-31")).toBe("2027-02-28");
+    expect(lastShownDay("2027-07-01")).toBe("2027-08-31");
+    expect(lastShownDay("2028-01-01")).toBe("2028-02-29");
   });
 });
 

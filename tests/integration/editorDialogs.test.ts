@@ -65,6 +65,7 @@ describe("wave dialog — cluster mix round-trip", () => {
   it("bumping coin up from the calm-preset baseline saves the new mix", async () => {
     const { overlay, internals } = await bootUnlocked();
     click(overlay, '[data-action="home-tab"][data-tab="packs"]');
+    click(overlay, '[data-action="packs-page"][data-page="community"]');
     click(overlay, '[data-action="challenge-editor"]');
     click(overlay, '[data-action="editor-new"]');
     click(overlay, '[data-action="editor-add-wave"]');
@@ -97,6 +98,7 @@ describe("wave dialog — cluster mix round-trip", () => {
   it("bumping a kind below zero is clamped (no underflow into normal)", async () => {
     const { overlay, internals } = await bootUnlocked();
     click(overlay, '[data-action="home-tab"][data-tab="packs"]');
+    click(overlay, '[data-action="packs-page"][data-page="community"]');
     click(overlay, '[data-action="challenge-editor"]');
     click(overlay, '[data-action="editor-new"]');
     click(overlay, '[data-action="editor-add-wave"]');
@@ -116,6 +118,7 @@ describe("wave dialog — cluster mix round-trip", () => {
   it("OK without any mix bumps writes a wave line that parses cleanly", async () => {
     const { overlay, internals } = await bootUnlocked();
     click(overlay, '[data-action="home-tab"][data-tab="packs"]');
+    click(overlay, '[data-action="packs-page"][data-page="community"]');
     click(overlay, '[data-action="challenge-editor"]');
     click(overlay, '[data-action="editor-new"]');
     const beforeLen = internals.editingCustom.waves.length;
@@ -139,6 +142,7 @@ describe("custom wave dialog — slot grid round-trip", () => {
   it("placing a normal hex in column 3 saves a slot wave with that token", async () => {
     const { overlay, internals } = await bootUnlocked();
     click(overlay, '[data-action="home-tab"][data-tab="packs"]');
+    click(overlay, '[data-action="packs-page"][data-page="community"]');
     click(overlay, '[data-action="challenge-editor"]');
     click(overlay, '[data-action="editor-new"]');
     click(overlay, '[data-action="editor-add-custom-wave"]');
@@ -165,6 +169,7 @@ describe("custom wave dialog — slot grid round-trip", () => {
   it("changing the kind palette then placing emits a kind-prefixed slot", async () => {
     const { overlay, internals } = await bootUnlocked();
     click(overlay, '[data-action="home-tab"][data-tab="packs"]');
+    click(overlay, '[data-action="packs-page"][data-page="community"]');
     click(overlay, '[data-action="challenge-editor"]');
     click(overlay, '[data-action="editor-new"]');
     click(overlay, '[data-action="editor-add-custom-wave"]');
@@ -186,6 +191,7 @@ describe("custom wave dialog — slot grid round-trip", () => {
   it("OK on an empty grid still writes a parseable wave", async () => {
     const { overlay, internals } = await bootUnlocked();
     click(overlay, '[data-action="home-tab"][data-tab="packs"]');
+    click(overlay, '[data-action="packs-page"][data-page="community"]');
     click(overlay, '[data-action="challenge-editor"]');
     click(overlay, '[data-action="editor-new"]');
     const beforeLen = internals.editingCustom.waves.length;

@@ -119,6 +119,7 @@ import { loadBool, loadJson, loadString, removeKey, saveBool, saveJson, saveStri
 import {
   dailyChallenge,
   dailyLock,
+  lastShownDay,
   dailyRecord,
   dailyStarThresholds,
   dailyVersion,
@@ -177,13 +178,13 @@ import { ChallengeComplete } from "./ui/screens/challengeComplete";
 import { Menu } from "./ui/screens/menu";
 import { Achievements, HomeSettings, Learn, type HomeSheet } from "./ui/screens/homeSheets";
 import type { HomeTab } from "./ui/components/homeChrome";
+import { bindHomeSwipe } from "./ui/homeSwipe";
+import { bindStripPull } from "./ui/stripPull";
 import { GameOver } from "./ui/screens/gameOver";
 import { LeaderboardSheet, type LeaderboardRow, type LeaderboardYouRow } from "./ui/screens/leaderboardSheet";
 import { ReportSheet } from "./ui/screens/reportSheet";
 import { SingleChallenge } from "./ui/screens/singleChallenge";
-import { renderCommunityBody as renderCommunityBodyView } from "./ui/screens/communityBody";
-import { renderInstalledChallengesBody as renderInstalledChallengesBodyView } from "./ui/screens/installedChallengesBody";
-import { renderMyChallengesBody as renderMyChallengesBodyView } from "./ui/screens/myChallengesBody";
+import { isBrowseShelf, pickCommunityShelf } from "./ui/screens/communityPacks";
 import { renderChallengeSelect as renderChallengeSelectView } from "./ui/screens/challengeSelect";
 import { renderEditorHome as renderEditorHomeView } from "./ui/screens/editorHome";
 import { renderSettingsDialog as renderSettingsDialogView } from "./ui/screens/settingsDialog";
@@ -264,26 +265,6 @@ function loadSeenHints(): Set<ClusterKind> {
 
 function saveSeenHints(set: Set<ClusterKind>): void {
   saveJson(SEEN_HINTS_STORAGE_KEY, [...set]);
-}
-
-// Persisted UI state: whether each collapsible section on the
-// challenge select screen is collapsed. Generic helper so adding a
-// new section (e.g. Community) only needs a key string. Default
-// collapsed = false so new players see content on first visit.
-type CollapsibleKey = "official" | "myChallenges" | "installedChallenges" | "community";
-const COLLAPSED_KEYS: Record<CollapsibleKey, string> = {
-  official: STORAGE_KEYS.challengeSelectOfficialCollapsed,
-  myChallenges: STORAGE_KEYS.challengeSelectMyChallengesCollapsed,
-  installedChallenges: STORAGE_KEYS.challengeSelectInstalledChallengesCollapsed,
-  community: STORAGE_KEYS.challengeSelectCommunityCollapsed,
-};
-
-function loadCollapsed(key: CollapsibleKey): boolean {
-  return loadBool(COLLAPSED_KEYS[key], false);
-}
-
-function saveCollapsed(key: CollapsibleKey, collapsed: boolean): void {
-  saveBool(COLLAPSED_KEYS[key], collapsed);
 }
 
 // Balance constants moved to src/spawnKind.ts. Visual/audio/animation
@@ -1146,7 +1127,7 @@ export class Game {
       const dailySelectBtn = target?.closest('button[data-action="daily-select"]') as HTMLButtonElement | null;
       if (dailySelectBtn) {
         const day = dailySelectBtn.dataset.day;
-        if (!isDay(day) || day < DAILY_EPOCH || day > todayLocal()) return;
+        if (!isDay(day) || day < DAILY_EPOCH || day > lastShownDay(todayLocal())) return;
         playSfx("click");
         this.selectedDay = day;
         if (this.state === "challengeSelect") this.renderChallengeSelect();
@@ -1198,30 +1179,30 @@ export class Game {
         return;
       }
       // Back from challenge select / intro / complete.
-      // Challenge select: collapse / expand a section header (Official,
-      // My Challenges, Community). The section key comes from
-      // data-section so all three share one route.
-      const collapseToggleBtn = target?.closest('button[data-action="toggle-collapse"]') as HTMLButtonElement | null;
-      if (collapseToggleBtn) {
+      // Packs: the Official / Community switch.
+      const packsPageBtn = target?.closest('button[data-action="packs-page"]') as HTMLButtonElement | null;
+      if (packsPageBtn) {
         playSfx("click");
-        const key = collapseToggleBtn.dataset.section as CollapsibleKey | undefined;
-        if (key && key in COLLAPSED_KEYS) {
-          saveCollapsed(key, !loadCollapsed(key));
-          if (this.state === "challengeSelect") this.renderChallengeSelect();
-        }
+        saveString(STORAGE_KEYS.packsPage, packsPageBtn.dataset.page === "community" ? "community" : "official");
+        this.communityError = null;
+        if (this.state === "challengeSelect") this.renderChallengeSelect();
         return;
       }
-      // Community: sort chip pick.
-      const communitySortBtn = target?.closest('button[data-action="community-sort"]') as HTMLButtonElement | null;
-      if (communitySortBtn) {
+      // Community: pick a shelf (and, on one that failed, try again).
+      const communityShelfBtn = target?.closest('button[data-action="community-shelf"]') as HTMLButtonElement | null;
+      if (communityShelfBtn) {
         playSfx("click");
-        const sort = communitySortBtn.dataset.sort as CommunitySort | undefined;
-        if (sort && sort !== this.communitySort) {
-          this.communitySort = sort;
-          this.communityLoaded = false;
-          if (this.state === "challengeSelect") this.renderChallengeSelect();
-          void this.refreshCommunity();
-        }
+        saveString(STORAGE_KEYS.communityShelf, communityShelfBtn.dataset.shelf ?? "");
+        this.communityError = null;
+        if (this.state === "challengeSelect") this.renderChallengeSelect();
+        return;
+      }
+      // Community: a published card opens that challenge's own screen.
+      const communityOpenBtn = target?.closest('button[data-action="community-open"]') as HTMLButtonElement | null;
+      if (communityOpenBtn) {
+        playSfx("click");
+        const rn = communityOpenBtn.dataset.recordName;
+        if (rn) void this.openSingleChallenge(rn, "challengeSelect");
         return;
       }
       // Community: install / play / upvote / leaderboard / report.
@@ -1449,8 +1430,9 @@ export class Game {
         const id = editorPlayBtn.dataset.customId;
         const c = id ? getCustomChallenge(id) : undefined;
         if (c) {
-          // Coming from editor home → BACK lands back on editorHome.
-          this.customReturnTo = this.state === "editorEdit" ? "editorEdit" : "editorHome";
+          // BACK lands on the screen it was played from.
+          this.customReturnTo =
+            this.state === "editorEdit" || this.state === "challengeSelect" ? this.state : "editorHome";
           this.openChallengeIntro(toChallengeDef(c));
         }
         return;
@@ -2082,6 +2064,9 @@ export class Game {
       if (!target || !(target as HTMLInputElement).dataset?.editorField) return;
       this.handleEditorFieldCommit();
     }, true);
+
+    bindHomeSwipe(this.overlay);
+    bindStripPull(this.overlay);
 
     // Swipe-to-delete on editor home rows. Pointer events cover both
     // touch and mouse so trackpad/desktop testing works the same way.
@@ -4403,24 +4388,35 @@ export class Game {
     // even if installedFrom is somehow set (defense vs. own-install).
     const authoredCustoms = allCustoms.filter((c) => !c.installedFrom || !!c.publishedRecordName);
     const installedCustoms = allCustoms.filter((c) => !!c.installedFrom && !c.publishedRecordName);
-    const showMyChallenges = this.isEditorUnlocked();
-    // Preserve scroll across re-renders triggered by section
-    // collapse/expand, sort chip selection, async community refresh,
-    // etc. Replacing innerHTML otherwise snaps the user back to the
+    const packsPage = loadString(STORAGE_KEYS.packsPage, "official") === "community" ? "community" : "official";
+    const readable = isCommunityReadable();
+    const shelf = pickCommunityShelf(
+      loadString(STORAGE_KEYS.communityShelf, ""),
+      readable,
+      this.isEditorUnlocked() && authoredCustoms.length > 0,
+    );
+    // The list in memory is for one sort; another shelf starts afresh.
+    if (isBrowseShelf(shelf) && shelf !== this.communitySort) {
+      this.communitySort = shelf;
+      this.communityChallenges = [];
+      this.communityLoaded = false;
+    }
+    // Preserve scroll across re-renders triggered by a
+    // shelf pick, async community refresh, etc. Replacing innerHTML otherwise snaps the user back to the
     // top mid-scroll. Browser clamps to max-scroll if content shrank.
     const body = this.overlay.querySelector<HTMLElement>("[data-home-body]");
     const shownTab = this.overlay.querySelector<HTMLElement>(".home")?.dataset.tab;
+    const shownPage = this.overlay.querySelector<HTMLElement>(".cs-page.on")?.dataset.page;
     const today = todayLocal();
     const selectedDay =
-      this.selectedDay && this.selectedDay >= DAILY_EPOCH && this.selectedDay <= today
+      this.selectedDay && this.selectedDay >= DAILY_EPOCH && this.selectedDay <= lastShownDay(today)
         ? this.selectedDay
         : today;
     const tab = loadString(STORAGE_KEYS.challengeSelectTab, "daily") === "packs" ? "packs" : "daily";
-    const scrollY = body && shownTab === tab ? body.scrollTop : 0;
+    const scrollY = body && shownTab === tab && (tab === "daily" || shownPage === packsPage) ? body.scrollTop : 0;
     this.overlay.innerHTML = renderChallengeSelectView({
       tab,
       ...this.homeNotes(),
-      editorUnlocked: showMyChallenges,
       today,
       selectedDay,
       dailyProgress: loadDailyProgress(),
@@ -4429,29 +4425,20 @@ export class Game {
       progress,
       challenges: getEffectiveChallenges(),
       updatedIds: getOverriddenUnseenIds(),
-      authoredCustoms,
-      installedCustoms,
-      showMyChallenges,
-      iapPriceLabel: this.unlockProduct?.displayPrice ?? null,
-      communityReadable: isCommunityReadable(),
-      collapsed: {
-        official: loadCollapsed("official"),
-        myChallenges: loadCollapsed("myChallenges"),
-        installedChallenges: loadCollapsed("installedChallenges"),
-        community: loadCollapsed("community"),
+      packsPage,
+      community: {
+        shelf,
+        editorUnlocked: this.isEditorUnlocked(),
+        readable,
+        authored: authoredCustoms,
+        installed: installedCustoms,
+        browse: {
+          loaded: this.communityLoaded,
+          error: this.communityError !== null,
+          challenges: this.communityChallenges,
+        },
       },
-      installedBodyHtml:
-        installedCustoms.length > 0
-          ? this.renderInstalledChallengesBody(installedCustoms)
-          : "",
-      myChallengesBodyHtml:
-        authoredCustoms.length > 0
-          ? renderMyChallengesBodyView({
-              authored: authoredCustoms,
-              showLeaderboard: isCommunityReadable(),
-            })
-          : "",
-      communityBodyHtml: isCommunityReadable() ? this.renderCommunityBody() : "",
+      iapPriceLabel: this.unlockProduct?.displayPrice ?? null,
       leaderboardSheetHtml: "",
       reportSheetHtml: this.renderReportSheetHtml(),
     });
@@ -4466,9 +4453,12 @@ export class Game {
     if (picked && rail) {
       rail.scrollLeft = picked.offsetLeft - (rail.clientWidth - picked.offsetWidth) / 2;
     }
-    // Community lives under the Packs tab; don't fetch it for a
-    // player who only came for the daily.
-    if (tab === "packs" && isCommunityReadable() && !this.communityLoaded && !this.communityLoading) {
+    // Only a browse shelf needs the network. A failed load waits for
+    // "Try again" instead of retrying on every render.
+    if (
+      tab === "packs" && packsPage === "community" && readable && isBrowseShelf(shelf)
+      && !this.communityLoaded && !this.communityLoading && this.communityError === null
+    ) {
       void this.refreshCommunity();
     }
   }
@@ -4547,38 +4537,6 @@ export class Game {
 
   // ----- Community challenges -------------------------------------------
 
-  // Body markup for the Community collapsible. Pure render delegated
-  // to ui/screens/communityBody.ts; this is just the deps gather.
-  private renderCommunityBody(): string {
-    const installedSet = new Set(
-      listCustomChallenges()
-        .map((c) => c.installedFrom)
-        .filter((rn): rn is string => typeof rn === "string"),
-    );
-    return renderCommunityBodyView({
-      loading: this.communityLoading,
-      loaded: this.communityLoaded,
-      error: this.communityError,
-      challenges: this.communityChallenges,
-      sort: this.communitySort,
-      installedSet,
-      upvotedSet: this.upvoteCache,
-      showAuthedActions: isCloudKitAvailable(),
-    });
-  }
-
-  // Body markup for the Installed Challenges collapsible. Each row uses
-  // the editor-home-row chrome (full-width, big PLAY button) and is
-  // wrapped in the same swipe container used by My Challenges in the
-  // editor home — so the swipe handler picks it up automatically; only
-  // the revealed action button differs (UNINSTALL not DELETE).
-  private renderInstalledChallengesBody(installed: CustomChallenge[]): string {
-    return renderInstalledChallengesBodyView({
-      installed,
-      showLeaderboard: isCommunityReadable(),
-    });
-  }
-
   // Open the single-challenge view for a deep-link record name. Used
   // by main.ts when the launch URL has ?challenge=X, and by future
   // in-app entry points if we ever want a "show one" surface from a
@@ -4598,7 +4556,8 @@ export class Game {
 
   async openSingleChallenge(recordName: string, origin: "menu" | "challengeSelect" = "menu"): Promise<void> {
     this.homeSheet = null;
-    this.singleChallenge = { recordName, challenge: null, error: null, origin };
+    const known = this.findPublishedChallenge(recordName);
+    this.singleChallenge = { recordName, challenge: known, error: null, origin };
     this.state = "communitySingle";
     this.setScoreVisible(false);
     this.setPauseButtonVisible(false);
@@ -4606,6 +4565,7 @@ export class Game {
     this.setInPlay(false);
     this.renderSingleChallenge();
     this.overlay.classList.remove("hidden");
+    if (known) return;
     if (!isCommunityReadable()) {
       this.singleChallenge.error = "Community challenges aren't reachable from this build.";
       this.renderSingleChallenge();
@@ -4640,6 +4600,7 @@ export class Game {
     if (!sheet) return;
     const recordName = sheet.challenge?.recordName ?? sheet.recordName;
     this.overlay.innerHTML = SingleChallenge.render({
+      shared: sheet.origin === "menu",
       challenge: sheet.challenge,
       error: sheet.error,
       installed: !!listCustomChallenges().find((c) => c.installedFrom === recordName),
@@ -4660,7 +4621,10 @@ export class Game {
     this.communityLoading = true;
     this.communityError = null;
     try {
-      const result = await queryCommunity({ sort: this.communitySort, limit: 50 });
+      const sort = this.communitySort;
+      const result = await queryCommunity({ sort, limit: 50 });
+      // Another shelf was picked meanwhile: the render below asks again.
+      if (sort !== this.communitySort) return;
       this.communityChallenges = result.challenges;
       this.communityLoaded = true;
       // Hydrate the local upvote cache for whatever's on screen, in
@@ -5206,7 +5170,7 @@ export class Game {
       ? customRecord.stars
       : isDaily ? dailyStarThresholds(day) : (getOverrideStars(def.id) ?? computeStarThresholds(def));
     const props = {
-      idLabel: isCustom ? "CUSTOM" : isDaily ? `DAILY · ${formatDayShort(day)}` : def.id,
+      idLabel: isCustom ? "" : isDaily ? formatDayShort(day) : def.id,
       name: def.name,
       score: this.score,
       best,
@@ -9422,7 +9386,6 @@ function paintCellOnCanvas(
 
 // drawBlockIcon moved to src/ui/components/blockIcon.ts in Phase 2.
 
-// difficultyTint moved to src/ui/components/blockIcon.ts in Phase 2.
 
 // Bake a starfield plane straight into an offscreen canvas at native
 // pixel density. Cheaper at draw time than holding a Star[] array and

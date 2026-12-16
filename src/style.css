@@ -408,9 +408,6 @@ body.editor-previewing #app {
   margin-top: 14px;
 }
 
-.challenge-gameover .challenge-back:first-of-type {
-  margin-top: 12px;
-}
 
 /* --- Difficulty buttons on the menu / game-over overlay --- */
 
@@ -1181,94 +1178,6 @@ body:not(.in-play) .hud-right {
   color: #6f7aa6;
 }
 
-/* Collapsible "Official Challenges" wrapper around the six roster
-   blocks. Header is a button that toggles `.collapsed`; the body
-   stack of blocks is hidden via display:none when collapsed so My
-   Challenges (and any future custom sections) sit closer to the
-   top of the screen. */
-.challenge-official {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.challenge-official-header {
-  appearance: none;
-  background: rgba(20, 24, 44, 0.55);
-  border: 1px solid rgba(91, 139, 255, 0.22);
-  border-radius: 12px;
-  color: #d1d8ff;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  padding: 14px 16px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: background 120ms;
-}
-.challenge-official-header:hover,
-.challenge-official-header:active {
-  background: rgba(30, 36, 64, 0.7);
-}
-.challenge-official-chevron {
-  width: 14px;
-  text-align: center;
-  font-size: 11px;
-  color: #aab4dc;
-}
-.challenge-official-title {
-  flex: 1 1 auto;
-  text-align: left;
-}
-.challenge-official-header .progress {
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  color: #aab4dc;
-}
-.challenge-official-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.challenge-official.collapsed .challenge-official-body {
-  display: none;
-}
-
-/* Community Challenges placeholder body — communicates that more is
-   on the way without taking up the full block-card footprint. */
-.challenge-community-placeholder {
-  background: rgba(20, 24, 44, 0.55);
-  border: 1px dashed rgba(170, 100, 220, 0.35);
-  border-radius: 12px;
-  padding: 18px 20px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-.challenge-community-tag {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.28em;
-  color: #c9a4ff;
-  background: rgba(170, 100, 220, 0.15);
-  border: 1px solid rgba(170, 100, 220, 0.4);
-  border-radius: 999px;
-  padding: 4px 12px;
-}
-.challenge-community-placeholder p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.55;
-  color: #aab4dc;
-  max-width: 36ch;
-}
-
 .challenge-block-header .progress {
   color: #7fe89c;
 }
@@ -1356,7 +1265,8 @@ body:not(.in-play) .hud-right {
   font-size: 10px;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: #7fe89c;
+  /* Not green: green means cleared. */
+  color: #8c97b4;
 }
 
 .challenge-card.locked .challenge-card-id {
@@ -1370,16 +1280,22 @@ body:not(.in-play) .hud-right {
   letter-spacing: 0.04em;
 }
 
-.challenge-card-hexes {
-  display: flex;
+/* Difficulty, everywhere (ui/components/difficulty.ts). */
+.diff-bars {
+  display: inline-flex;
   gap: 3px;
-  margin-top: 2px;
+  margin: 3px 0;
 }
 
-.challenge-card-hex {
-  width: 11px;
-  height: 12.5px;
-  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+.diff-bar {
+  width: 12px;
+  height: 7px;
+  border-radius: 2px;
+  background: #2c3350;
+}
+
+.diff-bar.on {
+  background: #5b8def;
 }
 
 .challenge-card-best {
@@ -1958,10 +1874,6 @@ body:not(.in-play) .hud-right {
    eye separates them from My Challenges. */
 .editor-home-row.editor-home-row-remix-source {
   border-left-color: rgba(170, 180, 220, 0.35);
-}
-.editor-home-row-meta .challenge-card-hexes {
-  display: flex;
-  gap: 3px;
 }
 .editor-home-row-meta .challenge-card-stars {
   display: flex;
@@ -3536,66 +3448,6 @@ body:not(.in-play) #touchbar {
 
 /* === Community Challenges =================================================
    Card list, sort chips, leaderboard sheet, report dialog. */
-.community-sort-row {
-  display: flex;
-  gap: 4px;
-  padding: 4px 4px 10px;
-  justify-content: center;
-  flex-wrap: nowrap;
-}
-.community-sort-chip {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  background: rgba(31, 36, 64, 0.55);
-  border: 1px solid rgba(170, 100, 220, 0.32);
-  color: #c9a4ff;
-  padding: 6px 8px;
-  border-radius: 999px;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
-.community-sort-chip.selected {
-  background: rgba(170, 100, 220, 0.25);
-  border-color: rgba(220, 170, 255, 0.7);
-  color: #f1e3ff;
-}
-/* Community cards inherit the .challenge-card chrome (background,
- * border, padding, flex sizing) — these rules just tint the border to
- * the community palette and add the few elements the official cards
- * don't have (author, stats row, action stack). */
-.challenge-cards-community .challenge-card-community {
-  border-color: rgba(170, 100, 220, 0.32);
-  cursor: default;
-}
-.challenge-cards-community .challenge-card-community:hover,
-.challenge-cards-community .challenge-card-community:active {
-  background: rgba(31, 36, 64, 0.55);
-  border-color: rgba(170, 100, 220, 0.32);
-}
-.challenge-card-author {
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: #aab4dc;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.challenge-card-hex-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-}
 .challenge-card-waves {
   font-size: 10px;
   letter-spacing: 0.14em;
@@ -4236,7 +4088,8 @@ body:not(.in-play) #touchbar {
 
 /* --- home frame: switch, content, dock ---------------------------- */
 .home {
-  padding: max(12px, env(safe-area-inset-top)) 0 max(4px, calc(env(safe-area-inset-bottom) - 16px));
+  position: relative;
+  padding: max(12px, env(safe-area-inset-top)) 0 0;
   overflow: hidden;
 }
 
@@ -4246,6 +4099,10 @@ body:not(.in-play) #touchbar {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  box-sizing: border-box;
+  /* The content runs under the corner buttons to the screen edge; this
+     lets the last of it scroll clear of them. */
+  padding-bottom: calc(60px + max(0px, env(safe-area-inset-bottom) - 12px));
   /* Up and down only. overflow-y: auto would make x scrollable too, and
      the day strip and pack shelf bleed a few px past the column. Those
      two scroll sideways themselves; nothing else does. */
@@ -4260,6 +4117,11 @@ body:not(.in-play) #touchbar {
 .cs-shelf {
   touch-action: pan-x pan-y;
   overscroll-behavior-x: contain;
+}
+
+/* No bounce of its own: stripPull.ts draws the pull past the end. */
+.cs-strip-rail {
+  overscroll-behavior-x: none;
 }
 
 .home-endless {
@@ -4297,19 +4159,44 @@ body:not(.in-play) #touchbar {
   margin: 0;
 }
 
+/* Two round buttons floating over the bottom corners. The row itself
+   takes no touches, so the content between and behind them still does. */
 .home-dock {
-  flex: none;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: max(8px, calc(env(safe-area-inset-bottom) - 12px));
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
 }
 
-.home-dock-icon {
+.home-dock-btn {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 48px;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  color: var(--muted);
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+  background: rgba(26, 30, 46, 0.82);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Small to look at, 48px to touch. */
+.home-dock-btn::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
 }
 
 /* The home screens sit on the live starfield: the canvas keeps drawing
@@ -4317,10 +4204,10 @@ body:not(.in-play) #touchbar {
    panels carry their own ground. */
 .overlay.home-open {
   overflow: hidden;
+  padding-bottom: 0;
   background: linear-gradient(rgba(13, 15, 28, 0.38), rgba(13, 15, 28, 0.5));
 }
 
-.home-dock-btn,
 .cs-editor {
   flex: none;
   padding: 13px 8px;
@@ -4567,6 +4454,73 @@ button.set-row {
   margin: 0 -4px;
 }
 
+.cs-strip-shift {
+  position: relative;
+  transition: transform 160ms ease-out;
+}
+
+.cs-strip.pulling .cs-strip-shift {
+  transform: translateX(var(--pull, 0));
+  transition: none;
+}
+
+/* The way into the next month, at the end of the row. */
+.cs-strip-more {
+  flex: none;
+  width: 32px;
+  padding: 0;
+  font-family: inherit;
+  font-size: 20px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* That month's name, just outside the strip until it is pulled in. */
+.cs-strip-month {
+  display: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 64px;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.cs-strip-month.back {
+  left: -64px;
+}
+
+.cs-strip.pulling .cs-strip-month {
+  display: grid;
+}
+
+.cs-strip.armed .cs-strip-month {
+  color: var(--ink);
+}
+
+.cs-tile.soon {
+  opacity: 0.5;
+}
+
+.cs-tile.soon.selected {
+  opacity: 0.9;
+}
+
+.cs-tile.soon .cs-tile-hex {
+  background: var(--line);
+}
+
+.cs-tile.soon .cs-tile-hex > span {
+  color: var(--muted);
+  background: var(--ground);
+}
+
 .cs-strip-rail {
   position: relative;
   display: flex;
@@ -4660,8 +4614,22 @@ button.set-row {
   background: var(--done);
 }
 
-.cs-tile.tried .cs-tile-hex {
+/* Tried: an amber outline round a pie of the best %. */
+.cs-tile.tried .cs-tile-hex,
+.cs-dot.tried {
   background: var(--tried);
+}
+
+.cs-tile.tried .cs-tile-hex > span,
+.cs-dot.tried::before {
+  background: conic-gradient(var(--tried) var(--pct), var(--ground) 0);
+}
+
+.cs-dot.tried::before {
+  content: "";
+  width: 14px;
+  height: 16px;
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
 }
 
 .cs-tile.locked .cs-tile-hex {
@@ -4746,22 +4714,6 @@ button.set-row {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.cs-pips {
-  display: inline-flex;
-  gap: 3px;
-}
-
-.cs-pip {
-  width: 12px;
-  height: 7px;
-  border-radius: 2px;
-  background: var(--line);
-}
-
-.cs-pip.on {
-  background: var(--pip-on);
 }
 
 .cs-meta {
@@ -4863,6 +4815,57 @@ button.set-row {
   color: var(--muted);
 }
 
+/* The card that arrives after a swipe slides in from the side it was
+   pulled from (see homeSwipe.ts). */
+.cs-enter-right {
+  animation: cs-enter 180ms ease-out;
+  --enter: 60px;
+}
+
+.cs-enter-left {
+  animation: cs-enter 180ms ease-out;
+  --enter: -60px;
+}
+
+@keyframes cs-enter {
+  from { transform: translateX(var(--enter)); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-enter-right,
+  .cs-enter-left { animation: none; }
+}
+
+/* --- Official / Community: the page switch inside Packs ----------
+   Underlined words, so it reads as a step below the pill switch. */
+.cs-pages {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 28px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cs-page {
+  min-height: 40px;
+  padding: 0 6px;
+  margin-bottom: -1px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cs-page.on {
+  color: var(--ink);
+  border-bottom-color: var(--start-border);
+}
+
 /* --- pack shelf -------------------------------------------------- */
 .cs-shelf {
   flex: none;
@@ -4924,8 +4927,8 @@ button.set-row {
 }
 
 .cs-dot {
-  width: 15px;
-  height: 17px;
+  width: 18px;
+  height: 20px;
   background: var(--unpainted);
   clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
 }
@@ -4939,10 +4942,6 @@ button.set-row {
   color: #0d1a14;
 }
 
-.cs-dot.tried {
-  background: var(--tried);
-}
-
 .cs-dot.done {
   background: var(--done);
 }
@@ -4951,7 +4950,12 @@ button.set-row {
   background: var(--line);
 }
 
+.cs-pack.locked .cs-dot::before {
+  content: none;
+}
+
 .cs-pack-count {
+  margin-top: auto;
   font-size: 12px;
   color: var(--muted);
 }
@@ -5055,14 +5059,87 @@ button.set-row {
   right: 10px;
 }
 
+/* --- community cards: the name's button covers the whole card, and
+   the small buttons sit on top of it. */
+.cs-ccard {
+  cursor: pointer;
+}
+
+.cs-ccard-tag {
+  max-width: calc(100% - 34px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-ccard-open {
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cs-ccard-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.cs-ccard-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 5px;
+  width: 100%;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.cs-card-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 6px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--panel-raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cs-card-btn.strong {
+  background: var(--btn-strong-bg);
+  border-color: var(--btn-strong-border);
+}
+
+.cs-card-btn.icon {
+  flex: 0 0 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+.challenge-block-lock .cs-card-btn {
+  flex: none;
+  padding: 0 18px;
+}
+
 .cs-lock-hex {
   width: 40px;
   height: 45px;
   background: var(--line);
 }
 
-.cs .iap-banner,
-.cs .challenge-official {
+.cs .iap-banner {
   flex: none;
 }
 
@@ -5162,12 +5239,6 @@ button.set-row {
   border-color: var(--btn-strong-border);
 }
 
-.challenge-intro .challenge-share,
-.challenge-gameover .challenge-share {
-  background: var(--btn-strong-bg);
-  border-color: var(--btn-strong-border);
-}
-
 .challenge-intro .leaderboard-panel {
   background: var(--panel);
   border-color: var(--line);
@@ -5194,4 +5265,62 @@ button.set-row {
 
 .challenge-gameover .challenge-pct.full {
   color: var(--done);
+}
+
+/* A finished run: what happened, then one column of buttons. */
+.challenge-result {
+  gap: 14px;
+}
+
+.challenge-result .challenge-complete-banner,
+.challenge-result .tagline {
+  margin: 0;
+}
+
+.challenge-result .challenge-stars-big {
+  margin-bottom: 8px;
+}
+
+.challenge-result .tagline strong {
+  color: var(--tried);
+}
+
+.result-actions {
+  width: min(100%, 300px);
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.result-actions .play-btn {
+  width: 100%;
+  margin: 0;
+}
+
+.result-extras {
+  display: flex;
+  gap: 10px;
+}
+
+.result-extras .challenge-back {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 999px;
+}
+
+.result-back {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 28px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }

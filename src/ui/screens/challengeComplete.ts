@@ -5,17 +5,19 @@
 // fill width transitions from 0 → fillPct, and each earned star
 // pops the moment the fill crosses its tier threshold.
 
+import { renderResultActions } from "../components/resultActions";
 import { escapeHtml } from "../escape";
 import { packName } from "../../challenges";
 import type { Screen } from "../Screen";
 
 export interface ChallengeCompleteProps {
+  /** Roster id or the day; empty for custom challenges. */
   idLabel: string;
   name: string;
   score: number;
   best: number;
   /** True when this run is the new personal best — switches the
-   *  bottom strip from "Best N" to a "NEW BEST" banner. */
+   *  line under the bar from "Best N" to "New best". */
   isNewBest: boolean;
   /** Star thresholds (1★ / 2★ / 3★) — drives the bar tier ticks
    *  and pop timing. */
@@ -46,7 +48,9 @@ export const ChallengeComplete: Screen<ChallengeCompleteProps> = {
     const tiers = [thresholds.one, thresholds.two, thresholds.three];
     const barMax = Math.max(score, thresholds.three) * 1.05;
     const fillPct = Math.min(100, (score / barMax) * 100);
+    // A mark of 1 just means "finish it", so it gets no tick on the bar.
     const tierMarkers = tiers
+      .filter((t) => t > 1)
       .map((t) => {
         const pct = Math.min(100, (t / barMax) * 100).toFixed(2);
         return `
@@ -63,9 +67,8 @@ export const ChallengeComplete: Screen<ChallengeCompleteProps> = {
         ).join("")
       : "";
     return `
-      <div class="challenge-intro">
+      <div class="challenge-intro challenge-result">
         <p class="challenge-complete-banner">Challenge Complete</p>
-        <span class="id">${escapeHtml(idLabel)}</span>
         <h1>${escapeHtml(name)}</h1>
         <div class="challenge-stars-big">${starHtml.join("")}</div>
         <div class="challenge-score-bar">
@@ -77,13 +80,9 @@ export const ChallengeComplete: Screen<ChallengeCompleteProps> = {
             </div>
           </div>
         </div>
-        <p class="tagline">${isNewBest ? "NEW BEST" : `Best ${best}`}</p>
+        <p class="tagline">${idLabel ? `${escapeHtml(idLabel)} · ` : ""}${isNewBest ? "<strong>New best</strong>" : `Best ${best}`}</p>
         ${unlockBanner}
-        <button type="button" class="play-btn" data-action="play">PLAY AGAIN</button>
-        ${canShowLeaderboard ? '<button type="button" class="challenge-back" data-action="daily-leaderboard">Leaderboard</button>' : ""}
-        ${canShare ? '<button type="button" class="challenge-back challenge-share" data-action="daily-share">Share result</button>' : ""}
-        <button type="button" class="challenge-back" data-action="challenge-back">Back</button>
-        <button type="button" class="challenge-back" data-action="challenge-menu">Main menu</button>
+        ${renderResultActions({ playLabel: "PLAY AGAIN", canShare, canShowLeaderboard })}
       </div>
     `;
   },
