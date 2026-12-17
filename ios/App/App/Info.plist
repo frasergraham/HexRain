@@ -10,6 +10,12 @@
 	     export-compliance prompt on every TestFlight / App Store upload. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- Opt out of Game Mode: its "Game Mode On" pill covers the home
+	     switch at every launch. GC… is the iOS 18+ key, LS… the iOS 26+ one. -->
+	<key>GCSupportsGameMode</key>
+	<false/>
+	<key>LSSupportsGameMode</key>
+	<false/>
 	<key>CFBundleDisplayName</key>
         <string>Hex Rain</string>
 	<key>CFBundleExecutable</key>

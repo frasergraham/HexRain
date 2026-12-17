@@ -9,6 +9,7 @@ import { escapeHtml } from "../escape";
 import { parseWaveLine, type ParsedWave } from "../../waveDsl";
 import { WAVE_PRESETS } from "../../wavePresets";
 import { helpTipHtml } from "../components/helpTip";
+import { renderTopBar } from "../components/topBar";
 import type { ClusterKind, WallKind } from "../../types";
 
 const WALL_LABEL: Record<WallKind, string> = {
@@ -139,30 +140,26 @@ export function renderWaveDialog(props: WaveDialogProps): string {
   return `
     <div class="editor-dialog-backdrop" data-action="editor-dialog-cancel"></div>
     <div class="editor-dialog editor-dialog-wave" role="dialog" aria-label="${titleText}">
-      <div class="editor-dialog-top">
-        <button type="button" class="challenge-back" data-action="editor-dialog-ok">← Save</button>
-        <h2>${escapeHtml(titleText)}</h2>
-        <span style="width:60px"></span>
-      </div>
+      ${renderTopBar("editor-dialog-ok", "Save", titleText)}
       ${errBanner}
       ${slotsBanner}
       <button type="button" class="editor-section-toggle" data-action="editor-toggle-presets">
-        <span class="editor-advanced-chevron">${props.presetsOpen ? "−" : "+"}</span> Preset Waves
+        <span class="editor-advanced-chevron">${props.presetsOpen ? "−" : "+"}</span> Preset waves
       </button>
       <section class="editor-presets${props.presetsOpen ? " open" : ""}">
         <div class="editor-preset-chips">${presetChips}</div>
       </section>
       ${quickHtml}
       ${mixHtml}
-      <button type="button" class="editor-advanced-toggle" data-action="editor-toggle-advanced">
+      <button type="button" class="editor-section-toggle" data-action="editor-toggle-advanced">
         <span class="editor-advanced-chevron">${advChevron}</span> Advanced
       </button>
       <div class="${advCls}">
         ${advancedHtml}
       </div>
       <div class="editor-dialog-actions">
-        <button type="button" class="challenge-back" data-action="editor-dialog-cancel">Cancel</button>
-        <button type="button" class="play-btn" data-action="editor-dialog-ok">${props.isNewWave ? "ADD" : "OK"}</button>
+        <button type="button" class="cs-card-btn" data-action="editor-dialog-cancel">Cancel</button>
+        <button type="button" class="cs-card-btn strong" data-action="editor-dialog-ok">${props.isNewWave ? "Add" : "OK"}</button>
       </div>
     </div>
   `;
@@ -218,7 +215,7 @@ function renderWaveAdvanced(w: ParsedWave): string {
   const originLabel =
     w.origin === "top" ? "Top" : w.origin === "topAngled" ? "Top angled" : "Side";
   return `
-    <div class="editor-dialog-body">
+    <div class="editor-quick">
       ${stepper("sizeMin", "Size min", w.sizeMin, { min: 1, max: 5, step: 1, format: fmtInt })}
       ${stepper("sizeMax", "Size max", w.sizeMax, { min: 1, max: 5, step: 1, format: fmtInt })}
       ${stepper("speed", "Speed", w.baseSpeedMul, { min: 0.5, max: 3.0, step: 0.05, format: fmt2 })}
@@ -235,7 +232,7 @@ function renderWaveAdvanced(w: ParsedWave): string {
 
 function seedRow(seed: number | null): string {
   const display = seed === null
-    ? "AUTO"
+    ? "Auto"
     : `0x${(seed >>> 0).toString(16).padStart(8, "0")}`;
   const clearDisabled = seed === null;
   return `
@@ -309,7 +306,7 @@ function toggle(field: string, label: string, on: boolean): string {
       <div class="editor-quick-controls">
         <button type="button" class="editor-walls-arrow"
           data-action="editor-adv-toggle" data-field="${field}"
-          aria-pressed="${on ? "true" : "false"}">${on ? "ON" : "OFF"}</button>
+          aria-pressed="${on ? "true" : "false"}">${on ? "On" : "Off"}</button>
       </div>
     </div>
   `;

@@ -9,6 +9,7 @@ import type { ClusterKind } from "./types";
 import { parseWaveLine, type ChallengeDefLike } from "./waveDsl";
 import { syncProgressUp } from "./cloudSync";
 import { hashSeed } from "./rng";
+import { STAR_GRADES } from "./starGrades";
 import { loadJson, saveJson } from "./storage";
 import { STORAGE_KEYS } from "./storageKeys";
 
@@ -30,11 +31,11 @@ export interface ChallengeProgress {
 }
 
 export interface ChallengeStarThresholds {
-  /** Score needed for 1 star — barely-winning baseline. */
+  /** Score needed for 1 star. 1 means "finish it". */
   one: number;
-  /** Score needed for 2 stars — pickups + partial bonus. */
+  /** Score needed for 2 stars — a good finish. */
   two: number;
-  /** Score needed for 3 stars — near upper bound. */
+  /** Score needed for 3 stars — a great one. */
   three: number;
 }
 
@@ -649,6 +650,28 @@ const COMPLETION_BONUS = 20;
 // stacks raise the multiplier but the player rarely chains them perfectly.
 const FAST_MUL_MINUS_ONE = 2;
 const FAST_DEFAULT_DURATION = 5;
+// How much of the bonus on offer 2 and 3 stars ask for: the median over
+// the simulated roster and dailies in STAR_GRADES.
+const FORMULA_TWO_SHARE = 0.34;
+const FORMULA_THREE_SHARE = 0.45;
+
+/** Identifies what a grade was measured on: change a wave or an effect
+ *  and the fingerprint moves, so a stale grade is ignored. */
+export function starFingerprint(def: Pick<ChallengeDef, "waves" | "effects">): number {
+  return hashSeed(JSON.stringify([def.waves, def.effects ?? null]));
+}
+
+/** Star marks for a challenge. Roster challenges and dailies are graded
+ *  from simulated runs (STAR_GRADES, scripts/star-grades.ts): finishing is
+ *  1 star. Anything not in that table — custom challenges, and roster ones
+ *  changed by a cloud override — falls back to the formula. */
+export function computeStarThresholds(def: ChallengeDef): ChallengeStarThresholds {
+  const grade = STAR_GRADES[def.id];
+  if (grade && grade[0] === starFingerprint(def)) {
+    return { one: 1, two: grade[1], three: grade[2] };
+  }
+  return formulaStarThresholds(def);
+}
 
 /**
  * Walk a challenge's waves, parse them, and produce 1/2/3-star thresholds.
@@ -660,7 +683,11 @@ const FAST_DEFAULT_DURATION = 5;
  * bound layers in the available pickup score plus an estimated fast bonus
  * pool. Stars are spaced inside that range.
  */
-export function computeStarThresholds(def: ChallengeDef): ChallengeStarThresholds {
+export function formulaStarThresholds(
+  def: ChallengeDef,
+  twoShare = FORMULA_TWO_SHARE,
+  threeShare = FORMULA_THREE_SHARE,
+): ChallengeStarThresholds {
   let totalClusters = 0;
   let coins = 0;
   let stickies = 0;
@@ -712,11 +739,10 @@ export function computeStarThresholds(def: ChallengeDef): ChallengeStarThreshold
   const bonusPotential = coinPotential + healPotential + fastPotential;
 
   // 1 star: barely-winning baseline (allow some hit absorption).
-  // 3 star: near upper bound.
-  // 2 star: roughly midway between.
+  // 2 and 3 star: a share of the bonus on offer.
   const one = Math.max(1, Math.round(baseline * 0.9));
-  const three = Math.max(baseline, Math.round(baseline + bonusPotential * 0.85));
-  const twoRaw = Math.round(baseline + bonusPotential * 0.45);
+  const three = Math.max(baseline, Math.round(baseline + bonusPotential * threeShare));
+  const twoRaw = Math.round(baseline + bonusPotential * twoShare);
   // Keep two strictly between one and three.
   const two = Math.min(Math.max(twoRaw, one + 1), Math.max(one + 1, three - 1));
 
@@ -730,6 +756,13 @@ export function awardStars(score: number, t: ChallengeStarThresholds): 0 | 1 | 2
   return 0;
 }
 
+const rosterThresholdCache = new Map<string, ChallengeStarThresholds>();
+function rosterThresholds(id: string): ChallengeStarThresholds {
+  let t = rosterThresholdCache.get(id);
+  if (!t) rosterThresholdCache.set(id, (t = computeStarThresholds(challengeById(id)!)));
+  return t;
+}
+
 // === Persistence ==========================================================
 
 export function loadChallengeProgress(): ChallengeProgress {
@@ -738,17 +771,24 @@ export function loadChallengeProgress(): ChallengeProgress {
   const validIds = new Set(CHALLENGES.map((c) => c.id));
   const bestEntries = Object.entries(parsed.best ?? {}).filter(([id]) => validIds.has(id));
   const bestPctEntries = Object.entries(parsed.bestPct ?? {}).filter(([id]) => validIds.has(id));
-  const starsEntries = Object.entries(parsed.stars ?? {})
-    .filter(([id]) => validIds.has(id))
-    .map(([id, n]) => [id, Math.max(0, Math.min(3, Math.round(Number(n) || 0)))] as const);
+  const stars: Record<string, number> = {};
+  for (const [id, n] of Object.entries(parsed.stars ?? {})) {
+    if (validIds.has(id)) stars[id] = Math.max(0, Math.min(3, Math.round(Number(n) || 0)));
+  }
   const completed = (parsed.completed ?? []).filter((id) => validIds.has(id));
   const unique = Array.from(new Set(completed)).sort();
+  // Credit a best score that earns more under the current marks than it
+  // did when it was set. Done on read, never by saving: progress syncs
+  // last-write-wins, so a save at launch could bury another device's runs.
+  for (const id of unique) {
+    stars[id] = Math.max(stars[id] ?? 0, awardStars(Number(parsed.best?.[id]) || 0, rosterThresholds(id)));
+  }
   const purchasedUnlock = parsed.purchasedUnlock === true;
   return {
     v: 1,
     best: Object.fromEntries(bestEntries),
     bestPct: Object.fromEntries(bestPctEntries),
-    stars: Object.fromEntries(starsEntries),
+    stars,
     completed: unique,
     unlockedBlocks: recomputeUnlocked(new Set(unique), purchasedUnlock),
     purchasedUnlock,

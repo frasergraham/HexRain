@@ -88,11 +88,3 @@ export function drawBlockIcon(canvas: HTMLCanvasElement, kind: ClusterKind): voi
   ctx.lineWidth = 1.5;
   ctx.stroke();
 }
-
-// Difficulty banding for the challenge-select hexes:
-// 1–2 = green (chill), 3–4 = yellow (heat), 5 = red.
-export function difficultyTint(d: number): string {
-  if (d >= 5) return "#e64545";
-  if (d >= 3) return "#ffd76b";
-  return "#7fe89c";
-}

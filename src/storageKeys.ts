@@ -40,6 +40,8 @@ export const STORAGE_KEYS = {
   // Challenge select: which tab (daily / packs) and which pack is open.
   challengeSelectTab: "hexrain.challengeSelect.tab.v1",
   challengeSelectPack: "hexrain.challengeSelect.pack.v1",
+  packsPage: "hexrain.challengeSelect.packsPage.v1",
+  communityShelf: "hexrain.challengeSelect.communityShelf.v1",
 
   // Player-authored custom challenges (customChallenges.ts).
   customChallenges: "hexrain.customChallenges.v1",
@@ -71,14 +73,6 @@ export const STORAGE_KEYS = {
   // menu title 5x — there's no URL-bar on iOS to set ?debug=1, so
   // this gives testers an in-app way to surface frame timing.
   debugFps: "hexrain.debug.fps",
-
-  // Challenge select section collapsed state. Suffixed with section
-  // key so the actual stored keys look like
-  // "hexrain.challengeSelect.officialCollapsed.v1".
-  challengeSelectOfficialCollapsed: "hexrain.challengeSelect.officialCollapsed.v1",
-  challengeSelectMyChallengesCollapsed: "hexrain.challengeSelect.myChallengesCollapsed.v1",
-  challengeSelectInstalledChallengesCollapsed: "hexrain.challengeSelect.installedChallengesCollapsed.v1",
-  challengeSelectCommunityCollapsed: "hexrain.challengeSelect.communityCollapsed.v1",
 } as const;
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];

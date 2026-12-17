@@ -79,6 +79,7 @@ describe("editor flow — end-to-end", () => {
   it("create → add preset wave → save → list", async () => {
     const { overlay, internals } = await bootUnlocked();
     overlay.querySelector<HTMLElement>('[data-action="home-tab"][data-tab="packs"]')!.click();
+    overlay.querySelector<HTMLElement>('[data-action="packs-page"][data-page="community"]')!.click();
     clickAction(overlay, "challenge-editor");
     expect(internals.state).toBe("editorHome");
 
@@ -109,6 +110,7 @@ describe("editor flow — end-to-end", () => {
   it("delete a wave from the edit screen", async () => {
     const { overlay, internals } = await bootUnlocked();
     overlay.querySelector<HTMLElement>('[data-action="home-tab"][data-tab="packs"]')!.click();
+    overlay.querySelector<HTMLElement>('[data-action="packs-page"][data-page="community"]')!.click();
     clickAction(overlay, "challenge-editor");
     clickAction(overlay, "editor-new");
     expect(internals.editingCustom.waves.length).toBe(1);
@@ -125,6 +127,7 @@ describe("editor flow — end-to-end", () => {
   it("settings dialog: pick difficulty + OK persists onto editingCustom", async () => {
     const { overlay, internals } = await bootUnlocked();
     overlay.querySelector<HTMLElement>('[data-action="home-tab"][data-tab="packs"]')!.click();
+    overlay.querySelector<HTMLElement>('[data-action="packs-page"][data-page="community"]')!.click();
     clickAction(overlay, "challenge-editor");
     clickAction(overlay, "editor-new");
     const beforeDiff = internals.editingCustom.difficulty;
@@ -149,6 +152,7 @@ describe("editor flow — end-to-end", () => {
   it("PLAY from editor edit launches the custom challenge", async () => {
     const { overlay, internals } = await bootUnlocked();
     overlay.querySelector<HTMLElement>('[data-action="home-tab"][data-tab="packs"]')!.click();
+    overlay.querySelector<HTMLElement>('[data-action="packs-page"][data-page="community"]')!.click();
     clickAction(overlay, "challenge-editor");
     clickAction(overlay, "editor-new");
     expect(internals.state).toBe("editorEdit");
@@ -162,8 +166,9 @@ describe("editor flow — end-to-end", () => {
   it("REMIX a roster challenge clones it into the custom store", async () => {
     const { overlay, internals } = await bootUnlocked();
     overlay.querySelector<HTMLElement>('[data-action="home-tab"][data-tab="packs"]')!.click();
+    overlay.querySelector<HTMLElement>('[data-action="packs-page"][data-page="community"]')!.click();
     clickAction(overlay, "challenge-editor");
-    // Find a remix button for an unlocked roster challenge.
+    overlay.querySelector<HTMLElement>('[data-action="editor-page"][data-page="remix"]')!.click();
     const remixBtn = overlay.querySelector<HTMLElement>('[data-action="editor-remix"][data-roster-id="1-1"]');
     expect(remixBtn).toBeTruthy();
     remixBtn!.dispatchEvent(new Event("click", { bubbles: true }));
@@ -172,8 +177,8 @@ describe("editor flow — end-to-end", () => {
     expect(internals.editingCustom.waves.length).toBeGreaterThan(0);
   });
 
-  it("SWIPE-DELETE on a custom row in editor home removes the entry after confirm", async () => {
-    // Pre-seed two custom challenges so we have something to swipe.
+  it("deleting a card in editor home removes the entry after confirm", async () => {
+    // Pre-seed a custom challenge to delete.
     const { overlay, internals } = await bootUnlocked();
     const { upsertCustomChallenge } = await import("../../src/customChallenges");
     upsertCustomChallenge({
@@ -184,9 +189,8 @@ describe("editor flow — end-to-end", () => {
       createdAt: 0, updatedAt: 0, best: 0, bestPct: 0, starsEarned: 0,
     });
     overlay.querySelector<HTMLElement>('[data-action="home-tab"][data-tab="packs"]')!.click();
+    overlay.querySelector<HTMLElement>('[data-action="packs-page"][data-page="community"]')!.click();
     clickAction(overlay, "challenge-editor");
-    // Swipe-delete UI: the delete button is hidden behind the swipe but
-    // the click handler matches data-action="editor-delete" anywhere.
     const deleteBtn = overlay.querySelector<HTMLElement>('[data-action="editor-delete"][data-custom-id="custom:test-1"]');
     expect(deleteBtn).toBeTruthy();
     // window.confirm is called inside the handler — stub it to true.

@@ -7,7 +7,7 @@
 // local-custom challenges have no shared board and suppress the
 // panel entirely.
 
-import { difficultyTint } from "../components/blockIcon";
+import { renderDifficulty } from "../components/difficulty";
 import { escapeHtml } from "../escape";
 import { renderRows, type LeaderboardRow, type LeaderboardYouRow } from "./leaderboardSheet";
 import type { Screen } from "../Screen";
@@ -39,13 +39,6 @@ export interface ChallengeIntroProps {
 
 export const ChallengeIntro: Screen<ChallengeIntroProps> = {
   render({ id, idLabel, name, byline, difficulty, waveCount, best, stars, leaderboard }) {
-    const tint = difficultyTint(difficulty);
-    const hexes: string[] = [];
-    for (let i = 0; i < difficulty; i++) {
-      hexes.push(
-        `<span class="challenge-card-hex" style="background:${tint}; width:14px; height:16px;"></span>`,
-      );
-    }
     const label = idLabel ?? id;
     const starsMarkup = stars
       ? `<span class="challenge-intro-stars" aria-label="${stars} stars">${"★".repeat(stars)}${"☆".repeat(3 - stars)}</span>`
@@ -72,11 +65,11 @@ export const ChallengeIntro: Screen<ChallengeIntroProps> = {
         <span class="id">${escapeHtml(label)}</span>
         <h1>${escapeHtml(name)}</h1>
         ${bylineMarkup}
-        <div class="challenge-card-hexes" style="gap:4px;">${hexes.join("")}</div>
+        ${renderDifficulty(difficulty)}
         <p class="meta">${meta}${starsMarkup ? ` · ${starsMarkup}` : ""}</p>
         ${lbMarkup}
         <button type="button" class="play-btn" data-action="challenge-go">START</button>
-        <button type="button" class="challenge-back" data-action="challenge-back">← Back</button>
+        <button type="button" class="result-back" data-action="challenge-back">Back</button>
       </div>
     `;
   },

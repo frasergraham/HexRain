@@ -324,12 +324,29 @@ The endless game-over is not restyled.
 Endless (`screens/menu.ts`, state `menu`), Daily challenge and Challenge
 packs (`screens/challengeSelect.ts`, state `challengeSelect`). The switch
 at the top replaces Back buttons between them; `Game.openHomeTab` is the
-one way across. Learn to play and Settings sit at the bottom of all three
-and open sheets (`screens/homeSheets.ts`, `Game.homeSheet`):
+one way across. Learn to play (?) and Settings (cog) float over the bottom
+corners of all three; content scrolls underneath them. They open sheets (`screens/homeSheets.ts`, `Game.homeSheet`):
 
 - **Settings**: SFX, music, achievements, replay hints, credits.
 - **Learn to play**: five cards, and the blocks guide.
-- The challenge editor opens from the Packs tab and returns there.
+- Packs has two pages (`Game` keeps the choice in `STORAGE_KEYS.packsPage`):
+  **Official**, the roster, and **Community** (`screens/communityPacks.ts`),
+  which holds My challenges, Bookmarked, the three browse lists and the
+  challenge editor button. Both are a shelf of tiles over a grid of cards.
+- The day strip shows one calendar month, to the end of next month. Days
+  ahead are announced ("Will release on…") and never playable. Pulling the
+  strip past its end turns the month (`ui/stripPull.ts`, after Hex Walls).
+
+Progress hexes in the day strip and the pack shelf share one language: a
+tick when cleared, a pie filled to the best % when only tried, empty when
+not. Swiping the daily card or the open pack moves one day / one pack
+(`ui/homeSwipe.ts`, which clicks the existing buttons).
+
+Keep the marks apart: **hexes** are progress (green cleared, amber tried),
+**gold stars** are score, **blue bars** are difficulty
+(`ui/components/difficulty.ts`, the only way to draw it). A finished
+challenge run ends in `ui/components/resultActions.ts`: play again, the
+daily's extras, one Back.
 
 The look follows Hex Walls' PuzzleKitUI (ModeSwitch, TeachSheet,
 SettingsSheet) but shares no code with it: that package is SwiftUI, and
@@ -342,6 +359,10 @@ pad. Never make it ignore a touch (off the knob, or during the 3-2-1
 resume count): a touch ignored at the start is dead until it is lifted,
 and the handle looks stuck. While paused it is disabled but still follows
 the finger, so a thumb already down can drag as soon as play resumes.
+The handle is its own layer (`will-change: transform`) and moves by
+transform. Don't move it with `left`, directly or through a CSS variable,
+as 1.2's builds up to 11 did: on an iPhone it then only redrew once the
+finger lifted. That never shows up in the simulator.
 
 A **pack is a roster block** under a shelf name (`PACK_NAMES` in
 `challenges.ts`). Ids (`B-I`), the progress key and the unlock rule are
@@ -365,10 +386,16 @@ unlockedBlocks: number[]              // [1] grows as 3-of-5 gates trip
 purchasedUnlock: boolean              // iOS IAP flag (see below)
 ```
 
-Star thresholds are derived per-challenge by `computeStarThresholds`
-which walks the wave list, projects pickup yield, and spreads
-1/2/3 across that range. `awardStars(score, thresholds)` runs at
-completion.
+**Stars.** Finishing is 1 star. The 2 and 3 star scores of roster
+challenges and dailies are measured, not guessed: `npm run grade-stars`
+simulates each one and writes `src/starGrades.ts` (2 = a casual player's
+median finish, 3 = the top 15% of an expert's). Rerun it after changing
+roster waves, the daily generator, scoring or the simulator, and before
+the graded dailies run out (end of 2027). Each entry carries a fingerprint
+of the waves it was graded on; `computeStarThresholds` ignores a stale one
+and uses `formulaStarThresholds`, as it does for custom challenges.
+Progress credits saved bests against the current marks on read and never
+saves to do it, because roster progress syncs last-write-wins.
 
 Challenge blocks unlock organically (3 of 5 in block N → block N+1 unlocks)
 or via the iOS in-app purchase **`com.hexrain.app.unlockall`**
@@ -420,14 +447,15 @@ roster's `B-I` ids.
 
 States: `editorHome` (list), `editorEdit` (single-challenge wave list).
 
-**editorHome** lists every custom challenge as an action row with
-PLAY / EDIT / PUBLISH / UPDATE / UNPUBLISH buttons. Below the player's
-own list, a **Remix Existing** section lists every unlocked roster
-challenge AND every installed community challenge as REMIX rows that
-clone into a fresh editable copy (independent of the source — no
-auto-update link). Rows support **swipe-left to delete** (96 px reveal,
-red action button, confirmation dialog before destruction). Pointer
-events cover both touch and mouse.
+**editorHome** is built from the Packs parts (`ui/components/packParts.ts`)
+with two pages. **My challenges**: a New challenge button, then one card per
+challenge the player made. The card opens the editor (which has PLAY), with
+Publish / Update and a ✕ that deletes, or unpublishes a published one, both
+after a confirm. **Remix**: a shelf of unlocked packs plus Bookmarked; tapping
+a card clones it into a fresh editable copy, independent of the source.
+
+The editor's screens and wave dialogs share one header
+(`ui/components/topBar.ts`) and one block at the end of `style.css`.
 
 **editorEdit** shows the wave list with reorder/delete, a wave-add
 button (preset picker → composes a wave-DSL line), a Custom Wave editor
@@ -494,11 +522,17 @@ bundle id). The schema lives in source control at
     `upvoteCount` (TOP), or `installCount` (ACTIVE). The `installed`
     filter renders the player's installed list locally (with a parallel
     fetch to refresh live counts) and works offline.
-  - **Install.** `installCommunity(p)` writes a local `CustomChallenge`
-    tagged with `installedFrom: recordName` and `installedVersion: N`.
-    Bumps `installCount` best-effort.
+  - **Play and bookmark.** Playing or bookmarking makes a local copy
+    (`communityCopy`) tagged with `installedFrom: recordName` and
+    `installedVersion: N`; it holds the best score and stars.
+    `bookmarked` only decides whether it is on the Bookmarked shelf:
+    removing a bookmark keeps the copy. A copy with no value (made before
+    bookmarks) counts as bookmarked. The player's own published
+    challenges can be bookmarked too, and start out not. In the private CloudKit record the
+    flag rides inside the `stars` JSON, so the schema is unchanged.
+    `bookmarkCommunity` moves `installCount` best-effort.
   - **Live updates.** `subscribeToInstalledUpdates()` registers a
-    CKQuerySubscription on the player's installed record names. On
+    CKQuerySubscription on the player's bookmarked record names. On
     publish-side edits, `applyInstalledUpdate` patches the local copy
     in place — preserving local `best` / `bestPct` / `starsEarned`
     (silent auto-update with stat preservation, the model the user
@@ -514,14 +548,11 @@ bundle id). The schema lives in source control at
     row and bumps `reportCount`.
 
 **UI (game.ts):**
-- Challenge select gets a **Community Challenges** collapsible
-  alongside Official + My Challenges. Top of the body has four sort
-  chips (`NEW / TOP / ACTIVE / INSTALLED`) — single row, equal-width.
-  Each card uses the same `.challenge-card` chrome as Official + My
-  Challenges (purple-tinted border) and shows `COMMUNITY` pill, name,
-  `by AUTHOR`, difficulty hexes + wave count, `⬇ ▶ ♥` stats,
-  `INSTALLED` pill when applicable, and an action stack of
-  PLAY/INSTALL → REMIX → `♡ 🏆 ⚑` icon row.
+- Packs → Community (`screens/communityPacks.ts`): a shelf of My
+  challenges, Bookmarked, New, Top and Popular. The last three query
+  CloudKit when opened; a failed load waits for "Try again". A published
+  card plays, with a bookmark toggle beside it; tapping it opens the challenge's own screen
+  (`screens/singleChallenge.ts`) with like, report and share.
 - Editor Home's PUBLISH button is enabled whenever the CloudKit bridge
   is available (iOS) — UPDATE when already published, plus a sibling
   UNPUBLISH button. Published rows wear a green `PUBLISHED vN` badge.

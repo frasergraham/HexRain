@@ -1,194 +1,147 @@
-// Challenge Editor home — the landing screen players see when they
-// open the editor from the menu. Two sections:
-//   • My Challenges — every custom they've authored, plus a [+] tile
-//     to create a new one. Each row supports swipe-left to DELETE.
-//   • Remix Existing — every roster challenge in an unlocked block,
-//     plus every installed community challenge. REMIX clones the
-//     source into My Challenges as a fresh editable copy.
+// Challenge editor, first screen. The same parts as Packs: two pages
+// behind a switch, cards two across, and a shelf to pick from.
+//   • My challenges: what the player has made. A card opens for editing;
+//     publishing and deleting are on the card.
+//   • Remix: pick an unlocked pack (or the bookmarked challenges) and copy
+//     one of its challenges into My challenges as a starting point.
 //
-// Pure render — Game owns swipe wiring + button handlers.
+// Pure render — Game owns the button handlers.
 
-import { difficultyTint } from "../components/blockIcon";
+import { renderDifficulty } from "../components/difficulty";
+import { renderCard, renderCardScore, renderMark, renderShelfTile } from "../components/packParts";
+import { renderTopBar } from "../components/topBar";
 import { escapeHtml } from "../escape";
-import type { ChallengeDef } from "../../challenges";
+import { customProgress, publishState } from "./communityPacks";
+import { packName, type ChallengeDef } from "../../challenges";
 import { isOfficialEditId, type CustomChallenge } from "../../customChallenges";
 
+export type EditorPage = "mine" | "remix";
+
 export interface EditorHomeProps {
-  /** Player-authored customs (installedFrom is falsy). */
+  page: EditorPage;
+  /** Remix page: the picked pack number, or "bookmarked". */
+  source: string;
+  /** Player-authored customs. */
   authoredCustoms: CustomChallenge[];
-  /** Roster challenges available as remix sources (filtered to unlocked blocks). */
+  /** Roster challenges available as remix sources (unlocked packs only). */
   remixRoster: ChallengeDef[];
-  /** Community installs offered as remix sources. */
+  /** Bookmarked community challenges, also remix sources. */
   remixCommunity: CustomChallenge[];
-  /** Admin-only: render an EDIT button alongside REMIX on roster rows
-   *  so authors can drop into the editor with the official challenge's
-   *  contents and dump JSON for upload via the admin tool. Toggled by
+  /** Admin-only: an Edit button beside Remix on roster cards, to open the
+   *  official challenge and dump its JSON for the admin tool. Toggled by
    *  ?debug=1 on the web build. */
   showEditOfficial: boolean;
 }
 
 export function renderEditorHome(props: EditorHomeProps): string {
-  const list = props.authoredCustoms;
-  const rows = list.length === 0
-    ? `<p class="editor-home-empty">No custom challenges yet. Tap + to create your first.</p>`
-    : list.map(renderAuthoredRow).join("");
-
-  const remixCount = props.remixRoster.length + props.remixCommunity.length;
-  const rosterRows = props.remixRoster
-    .map((def) => renderRemixRosterRow(def, props.showEditOfficial))
-    .join("");
-  const communityRows = props.remixCommunity.map(renderRemixCommunityRow).join("");
-  const remixSection = remixCount > 0
-    ? `
-      <section class="challenge-block">
-        <header class="challenge-block-header">
-          <span>Remix Existing</span>
-          <span class="progress">${remixCount}</span>
-        </header>
-        <div class="editor-home-rows">${rosterRows}${communityRows}</div>
-      </section>
-    `
-    : "";
-
+  const pages: ReadonlyArray<[EditorPage, string]> = [["mine", "My challenges"], ["remix", "Remix"]];
   return `
-    <div class="editor-home">
-      <div class="challenge-select-top">
-        <button type="button" class="challenge-back" data-action="editor-home-back">← Back</button>
-        <span class="challenge-select-title">Challenge Editor</span>
-        <span class="challenge-select-spacer" aria-hidden="true"></span>
+    <div class="editor-home cs">
+      ${renderTopBar("editor-home-back", "Back", "Challenge editor")}
+      <div class="cs-pages" role="tablist" aria-label="Challenge editor">
+        ${pages.map(([id, title]) => `
+          <button type="button" role="tab" class="cs-page${id === props.page ? " on" : ""}"
+            data-action="editor-page" data-page="${id}" aria-selected="${id === props.page}">${title}</button>
+        `).join("")}
       </div>
-      <section class="challenge-block">
-        <header class="challenge-block-header">
-          <span>My Challenges</span>
-          <span class="progress">${list.length}</span>
-        </header>
-        <div class="editor-home-rows">
-          ${rows}
-          <button type="button" class="editor-home-add" data-action="editor-new" aria-label="Create new custom challenge">+</button>
-        </div>
-      </section>
-      ${remixSection}
+      ${props.page === "remix" ? renderRemix(props) : renderMine(props.authoredCustoms)}
     </div>
   `;
 }
 
-function renderAuthoredRow(c: CustomChallenge): string {
-  const created = new Date(c.createdAt);
-  const dateStr = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}-${String(created.getDate()).padStart(2, "0")}`;
-  const tint = difficultyTint(c.difficulty);
-  const hexes: string[] = [];
-  for (let i = 0; i < c.difficulty; i++) {
-    hexes.push(`<span class="challenge-card-hex" style="background:${tint};"></span>`);
-  }
-  const stars = [0, 1, 2]
-    .map((i) =>
-      `<span class="challenge-card-star${i < c.starsEarned ? " earned" : ""}">★</span>`,
-    )
-    .join("");
-  const attempted = c.best > 0 || c.bestPct > 0 || c.starsEarned > 0;
-  const starsHtml = attempted
-    ? `<div class="challenge-card-stars">${stars}</div>`
-    : "";
-  const bestScoreText = c.best > 0 ? `Best: ${c.best}` : "Best: —";
-  const pctText = c.bestPct > 0
-    ? `<span class="challenge-card-pct${c.bestPct >= 100 ? " full" : ""}">${c.bestPct}%</span>`
-    : `<span class="challenge-card-pct">—</span>`;
-  const isPublished = !!c.publishedRecordName;
-  const isOfficialEdit = isOfficialEditId(c.id);
-  const publishLabel = isOfficialEdit
-    ? "DUMP JSON"
-    : (isPublished ? "UPDATE" : "PUBLISH");
-  const publishAction = isOfficialEdit ? "editor-dump-json" : "editor-publish";
-  // Officialeedit customs go to JSON, never to the public CloudKit DB,
-  // so PUBLISHED/UNPUBLISH machinery is suppressed for them.
-  const unpublishHtml = !isOfficialEdit && isPublished
-    ? `<button type="button" class="editor-row-btn editor-row-btn-unpublish" data-action="editor-unpublish" data-custom-id="${escapeHtml(c.id)}">UNPUBLISH</button>`
-    : "";
-  const publishedBadge = isOfficialEdit
-    ? `<span class="editor-home-row-published" style="background:#2a4a8a; color:#cfe0ff;">OFFICIAL EDIT</span>`
-    : (isPublished
-      ? `<span class="editor-home-row-published">PUBLISHED v${c.publishedVersion ?? 1}</span>`
-      : "");
-  const remixLine = c.remixedFrom
-    ? `<span class="editor-home-row-remix">Remixed from: ${escapeHtml(c.remixedFrom)}</span>`
-    : "";
-  const installedLine = c.installedFrom
-    ? `<span class="editor-home-row-installed">Installed from ${escapeHtml(c.installedAuthorName ?? "the community")}${c.installedVersion ? ` · v${c.installedVersion}` : ""}</span>`
-    : "";
-  // Published challenges can't be deleted in one shot — the swipe
-  // surfaces UNPUBLISH instead, and DELETE only appears once it has
-  // been pulled from the cloud.
-  const swipeAction = isPublished
-    ? `<button type="button" class="editor-home-row-delete" data-action="editor-unpublish" data-custom-id="${escapeHtml(c.id)}" tabindex="-1" aria-label="Unpublish">UNPUBLISH</button>`
-    : `<button type="button" class="editor-home-row-delete" data-action="editor-delete" data-custom-id="${escapeHtml(c.id)}" tabindex="-1" aria-label="Delete challenge">DELETE</button>`;
+const cards = (list: string[]) => `<div class="challenge-cards">${list.join("")}</div>`;
+
+function renderMine(list: CustomChallenge[]): string {
   return `
-    <div class="editor-home-row-swipe" data-swipe-id="${escapeHtml(c.id)}">
-      ${swipeAction}
-      <div class="editor-home-row" data-custom-id="${escapeHtml(c.id)}">
-        <div class="editor-home-row-meta">
-          <span class="challenge-card-id">CUSTOM</span>
-          <span class="challenge-card-name">${escapeHtml(c.name)}</span>
-          ${publishedBadge}
-          ${remixLine}
-          ${installedLine}
-          <div class="challenge-card-hexes">${hexes.join("")}</div>
-          ${starsHtml}
-          <span class="challenge-card-best">${bestScoreText} ${pctText}</span>
-          <span class="editor-home-row-date">Created ${dateStr}</span>
-        </div>
-        <div class="editor-home-row-actions">
-          <button type="button" class="editor-row-btn editor-row-btn-play" data-action="editor-play" data-custom-id="${escapeHtml(c.id)}">PLAY</button>
-          <button type="button" class="editor-row-btn editor-row-btn-edit" data-action="editor-edit" data-custom-id="${escapeHtml(c.id)}">EDIT</button>
-          <button type="button" class="editor-row-btn editor-row-btn-publish" data-action="${publishAction}" data-custom-id="${escapeHtml(c.id)}">${publishLabel}</button>
-          ${unpublishHtml}
-        </div>
-      </div>
-    </div>
+    <button type="button" class="cs-editor" data-action="editor-new">+ New challenge</button>
+    ${list.length > 0
+      ? cards(list.map(authoredCard))
+      : `<p class="cs-foot">Nothing here yet. Start a new challenge, or remix one you like.</p>`}
   `;
 }
 
-function renderRemixRosterRow(def: ChallengeDef, showEditOfficial: boolean): string {
-  const tint = difficultyTint(def.difficulty);
-  const hexes: string[] = [];
-  for (let i = 0; i < def.difficulty; i++) {
-    hexes.push(`<span class="challenge-card-hex" style="background:${tint};"></span>`);
-  }
-  const editBtn = showEditOfficial
-    ? `<button type="button" class="editor-row-btn editor-row-btn-edit" data-action="editor-edit-official" data-roster-id="${escapeHtml(def.id)}" title="Admin: edit this official challenge for export">EDIT</button>`
-    : "";
+function authoredCard(c: CustomChallenge): string {
+  const p = customProgress(c);
+  const id = escapeHtml(c.id);
+  // An official edit goes out as JSON, never to the public database.
+  const official = isOfficialEditId(c.id);
+  const published = !official && !!c.publishedRecordName;
+  const button = (action: string, label: string) =>
+    `<button type="button" class="cs-card-btn" data-action="${action}" data-custom-id="${id}">${label}</button>`;
+  // A published challenge has to be unpublished before it can be deleted.
+  const [removeAction, removeLabel] = published
+    ? ["editor-unpublish", "Unpublish"]
+    : ["editor-delete", "Delete"];
+  return renderCard({
+    open: `data-action="editor-edit" data-custom-id="${id}" aria-label="Edit ${escapeHtml(c.name)}"`,
+    tag: official ? "Official edit" : publishState(c),
+    name: c.name,
+    difficulty: c.difficulty,
+    detail: `${c.remixedFrom ? `<span class="cs-ccard-note">Remix of ${escapeHtml(c.remixedFrom)}</span>` : ""}${renderCardScore(p)}`,
+    mark: renderMark(p),
+    done: p.done,
+    actions: `
+      ${official ? button("editor-dump-json", "Dump JSON") : button("editor-publish", published ? "Update" : "Publish")}
+      <button type="button" class="cs-card-btn icon" data-action="${removeAction}" data-custom-id="${id}" aria-label="${removeLabel}" title="${removeLabel}">✕</button>`,
+  });
+}
+
+function renderRemix(props: EditorHomeProps): string {
+  const { remixRoster, remixCommunity } = props;
+  const packs = [...new Set(remixRoster.map((d) => d.block))].sort((a, b) => a - b);
+  const sources = [...packs.map(String), ...(remixCommunity.length > 0 ? ["bookmarked"] : [])];
+  const picked = sources.includes(props.source) ? props.source : sources[0];
+  const inPack = (n: number) => remixRoster.filter((d) => d.block === n).sort((a, b) => a.index - b.index);
+  const tile = (source: string, name: string, n: number) => renderShelfTile({
+    attrs: `data-action="editor-source" data-source="${source}"`,
+    name,
+    sub: `${n} ${n === 1 ? "challenge" : "challenges"}`,
+    picked: source === picked,
+  });
+  const list = picked === "bookmarked"
+    ? remixCommunity.map(communityCard)
+    : inPack(Number(picked)).map((def) => rosterCard(def, props.showEditOfficial));
   return `
-    <div class="editor-home-row editor-home-row-remix-source">
-      <div class="editor-home-row-meta">
-        <span class="challenge-card-id">${escapeHtml(def.id)}</span>
-        <span class="challenge-card-name">${escapeHtml(def.name)}</span>
-        <div class="challenge-card-hexes">${hexes.join("")}</div>
-      </div>
-      <div class="editor-home-row-actions">
-        ${editBtn}
-        <button type="button" class="editor-row-btn editor-row-btn-edit" data-action="editor-remix" data-roster-id="${escapeHtml(def.id)}">REMIX</button>
-      </div>
+    <div class="cs-shelf">
+      ${packs.map((n) => tile(String(n), escapeHtml(packName(n)), inPack(n).length)).join("")}
+      ${remixCommunity.length > 0 ? tile("bookmarked", "Bookmarked", remixCommunity.length) : ""}
     </div>
+    ${cards(list)}
+    <p class="cs-foot">Tap one to make your own copy and edit it.</p>
   `;
 }
 
-function renderRemixCommunityRow(c: CustomChallenge): string {
-  const tint = difficultyTint(c.difficulty);
-  const hexes: string[] = [];
-  for (let i = 0; i < c.difficulty; i++) {
-    hexes.push(`<span class="challenge-card-hex" style="background:${tint};"></span>`);
-  }
-  const author = c.installedAuthorName ?? "the community";
+/** Remix sources do one thing, so the whole card is the button. */
+function remixCard(attrs: string, tag: string, name: string, difficulty: number): string {
   return `
-    <div class="editor-home-row editor-home-row-remix-source editor-home-row-remix-community">
-      <div class="editor-home-row-meta">
-        <span class="challenge-card-id">COMMUNITY</span>
-        <span class="challenge-card-name">${escapeHtml(c.name)}</span>
-        <span class="editor-home-row-installed">by ${escapeHtml(author)}</span>
-        <div class="challenge-card-hexes">${hexes.join("")}</div>
-      </div>
-      <div class="editor-home-row-actions">
-        <button type="button" class="editor-row-btn editor-row-btn-edit" data-action="editor-remix-custom" data-custom-id="${escapeHtml(c.id)}">REMIX</button>
-      </div>
-    </div>
+    <button type="button" class="challenge-card" ${attrs} aria-label="Remix ${escapeHtml(name)}">
+      <span class="challenge-card-id">${escapeHtml(tag)}</span>
+      <span class="challenge-card-name">${escapeHtml(name)}</span>
+      ${renderDifficulty(difficulty)}
+    </button>
   `;
+}
+
+function rosterCard(def: ChallengeDef, showEditOfficial: boolean): string {
+  const id = escapeHtml(def.id);
+  if (!showEditOfficial) return remixCard(`data-action="editor-remix" data-roster-id="${id}"`, def.id, def.name, def.difficulty);
+  return renderCard({
+    open: `data-action="editor-remix" data-roster-id="${id}"`,
+    tag: id,
+    name: def.name,
+    difficulty: def.difficulty,
+    detail: "",
+    mark: "",
+    done: false,
+    actions: `<button type="button" class="cs-card-btn" data-action="editor-edit-official" data-roster-id="${id}" title="Admin: edit this official challenge for export">Edit official</button>`,
+  });
+}
+
+function communityCard(c: CustomChallenge): string {
+  return remixCard(
+    `data-action="editor-remix-custom" data-custom-id="${escapeHtml(c.id)}"`,
+    `by ${c.installedAuthorName ?? "the community"}`,
+    c.name,
+    c.difficulty,
+  );
 }

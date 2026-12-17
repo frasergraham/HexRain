@@ -136,7 +136,8 @@ describe("bindSlider", () => {
       Object.defineProperty(e, "targetTouches", { value: touches });
       pad.dispatchEvent(e);
     };
-    const ratio = () => Number(pad.style.getPropertyValue("--knob-ratio"));
+    // Where the knob's layer is, 0 (left) to 1 (right) of its 300px.
+    const ratio = () => Number(/translate3d\((-?[\d.]+)px/.exec(knob.style.transform)?.[1]) / 300 + 0.5;
     return { slider, values, touch, ratio };
   }
 

@@ -1,6 +1,7 @@
 // The frame shared by the three top-level screens — Endless, Daily
 // challenge and Challenge packs: one switch at the very top, the screen's
-// own content, and Learn to play / Settings at the bottom.
+// own content, and Learn to play (?) / Settings (cog) floating over the
+// bottom corners.
 //
 // The switch is the Hex Walls / Hex Maze one (PuzzleKitUI's ModeSwitch):
 // it says where you are and where else there is, all the time, so none of
@@ -45,8 +46,9 @@ export function renderHome(props: HomeChromeProps, body: string): string {
       </nav>
       <div class="home-body" data-home-body>${body}</div>
       <div class="home-dock">
-        <button type="button" class="home-dock-btn" data-action="open-learn">Learn to play</button>
-        <button type="button" class="home-dock-btn home-dock-icon" data-action="open-settings"
+        <button type="button" class="home-dock-btn" data-action="open-learn"
+          aria-label="Learn to play" title="Learn to play">?</button>
+        <button type="button" class="home-dock-btn" data-action="open-settings"
           aria-label="Settings" title="Settings">${COG}</button>
       </div>
     </div>
