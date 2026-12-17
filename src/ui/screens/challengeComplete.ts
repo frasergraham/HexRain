@@ -36,6 +36,22 @@ export interface ChallengeCompleteProps {
   canShowLeaderboard?: boolean;
 }
 
+/** Clear space kept between the two labels over the bar. */
+const TIER_LABEL_GAP_PX = 5;
+
+/** Close marks (169 and 172, say) would print their labels on top of each
+ *  other. The ticks stay on their scores; the labels move apart evenly. */
+function separateTierLabels(root: HTMLElement): void {
+  const tiers = Array.from(root.querySelectorAll<HTMLElement>(".bar-tier"));
+  if (tiers.length !== 2) return;
+  const [low, high] = tiers as [HTMLElement, HTMLElement];
+  const width = (t: HTMLElement) => t.querySelector<HTMLElement>(".bar-tier-score")?.offsetWidth ?? 0;
+  const needed = (width(low) + width(high)) / 2 + TIER_LABEL_GAP_PX;
+  const nudge = Math.max(0, (needed - (high.offsetLeft - low.offsetLeft)) / 2);
+  low.style.setProperty("--nudge", `${-nudge}px`);
+  high.style.setProperty("--nudge", `${nudge}px`);
+}
+
 export const ChallengeComplete: Screen<ChallengeCompleteProps> = {
   render({ idLabel, name, score, best, isNewBest, thresholds, earnedStars, newlyUnlocked, canShare, canShowLeaderboard }) {
     const starHtml: string[] = [];
@@ -87,6 +103,7 @@ export const ChallengeComplete: Screen<ChallengeCompleteProps> = {
     `;
   },
   bind(root, { score, thresholds, onStarPop }) {
+    separateTierLabels(root);
     const tiers = [thresholds.one, thresholds.two, thresholds.three];
     const barMax = Math.max(score, thresholds.three) * 1.05;
     const fillPct = Math.min(100, (score / barMax) * 100);
